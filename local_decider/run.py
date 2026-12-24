@@ -154,10 +154,19 @@ class Run:
         found = self.engine.free_gpu(self._teacher or (self.teacher if self.engine is engine else None), self.p.log)
         return found if found else (None, 0)
 
-    def records(self, name):
-        path = self.p.path(f"{name}.jsonl")
-        write_jsonl(path, [examples.record(self.task, r["text"], r["answers"], r["shares"] if name == "practice" else None) for r in self.rows(name)])
+    def records(self, name, short=False):
+        path = self.p.path(f"{name}.short.jsonl" if short else f"{name}.jsonl")
+        rows = [examples.record(self.task, r["text"], r["answers"], r["shares"] if name == "practice" else None) for r in self.rows(name)]
+        if short:
+            rows = [examples.shorten(r) for r in rows]
+        elif name == "practice" and examples.can_be_short(self.task):   # practise both forms
+            rows = [examples.shorten(r) if i % 2 else r for i, r in enumerate(rows)]
+        write_jsonl(path, rows)
         return path
+
+    def trained_pairs(self, name):
+        pairs = [(self.records(name), self.p.path(f"{name}.trained.json"))]
+        return pairs + ([(self.records(name, True), self.p.path(f"{name}.short.json"))] if examples.can_be_short(self.task) else [])
 
     def judge(self, model, name, temperature=1.0):
         return report.judged(self.task, self.rows(name), read_json(self.p.path(f"{name}.{model}.json"))["rows"], temperature)
@@ -179,7 +188,7 @@ class Run:
             raise SystemExit("Training needs an NVIDIA GPU. The examples are saved; copy the project folder to a machine with one to continue.")
         s = self.settings
         self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, s["epochs"], s["rate"], self.p.state["seed"], self.p.path("engine.log"), self.p.log)
-        self.engine.score(self.p.path("model"), [(self.p.path("tuning.jsonl"), self.p.path("tuning.trained.json"))], gpu, self.p.path("engine.log"))
+        self.engine.score(self.p.path("model"), self.trained_pairs("tuning"), gpu, self.p.path("engine.log"))
         right = report.share(self.judge("trained", "tuning"))
         self.p.log(f"  the trained model matches the teacher on {right:.0%} of tuning examples")
         return {"accuracy": right}
@@ -187,8 +196,8 @@ class Run:
     def choose(self):
         """Pick the model and its confidence settings on the tuning set only."""
         options = ["untrained"] + ([] if self.skip_training else ["trained"])
-        found = {}
-        for model in options:
+        found = {}      # "short" is the trained model given option names only
+        for model in options + (["short"] if "trained" in options and self.p.path("tuning.short.json").exists() else []):
             t = report.fit_temperature(self.task, self.rows("tuning"), read_json(self.p.path(f"tuning.{model}.json"))["rows"])
             lines = self.judge(model, "tuning", t)
             found[model] = {"temperature": t, "accuracy": report.share(lines), "log_loss": report.log_loss(lines),
@@ -205,7 +214,7 @@ class Run:
         data = self.records("exam")
         self.engine.score(self.engine.START, [(data, self.p.path("exam.untrained.json"))], gpu, self.p.path("engine.log"))
         if not self.skip_training:
-            self.engine.score(self.p.path("model"), [(data, self.p.path("exam.trained.json"))], gpu, self.p.path("engine.log"))
+            self.engine.score(self.p.path("model"), self.trained_pairs("exam"), gpu, self.p.path("engine.log"))
         return {"device": "cpu" if gpu is None else "gpu"}
 
     def card(self):
@@ -214,12 +223,18 @@ class Run:
         lines, base = self.judge(model, "exam", found[model]["temperature"]), self.judge("untrained", "exam", found["untrained"]["temperature"])
         only = lambda rows, qid: [j for j in rows if j["q"] == qid]
         exam = {q["id"]: report.measure(only(lines, q["id"]), found[model]["cutoffs"][q["id"]]) for q in task["questions"]}
+        short = None
+        if model == "trained" and "short" in found:
+            lines_short = self.judge("short", "exam", found["short"]["temperature"])
+            short = {"temperature": found["short"]["temperature"], "cutoffs": found["short"]["cutoffs"],
+                     "exam": {q["id"]: report.measure(only(lines_short, q["id"]), found["short"]["cutoffs"][q["id"]]) for q in task["questions"]},
+                     "use": found["short"]["accuracy"] >= found["trained"]["accuracy"] - .03}
         order = lines[:]
         random.Random(0).shuffle(order)
         levels = ["ready", "use with review", "not reliable"]
         card = {"task": {k: task[k] for k in ("title", "sentence", "questions", "rules", "assumptions")}, "model": model, "exam": exam,
                 "untrained_exam": {q["id"]: report.measure(only(base, q["id"]), found["untrained"]["cutoffs"][q["id"]]) for q in task["questions"]},
-                "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
+                "short": short, "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
                 "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "base": self.engine.START,
                 "trained": model == "trained", "why_untrained": "the untrained model was already good enough" if self.skip_training else "training didn't beat the untrained model",
                 "practice": len(self.rows("practice")), "tuning": len(self.rows("tuning")), "exam_size": len(self.rows("exam")), "mode": state["mode"],

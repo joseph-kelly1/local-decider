@@ -114,6 +114,8 @@ def scorecard(card):
             out.append("- It is never sure enough to decide alone")
         else:
             out.append(f"- Confident on {pct(m['alone_share'])} of examples; matches the teacher on {pct(m['alone_accuracy'])} of those")
+        if card.get("short") and card["short"]["use"]:
+            out.append(f"- Without a GPU it reads option names only, which is faster: matches the teacher {pct(card['short']['exam'][q['id']]['accuracy'])} of the time")
         out += [f"- The teacher disagreed with itself on {pct(m['unclear_share'])} of the exam", "", "| Answer | What it means |", "|---|---|"]
         out += [f"| {o['name']} | {o['meaning']} |" for o in q["options"]] + [""]
     out += ["## What I assumed", ""] + [f"- {a}" for a in t["assumptions"]] + ["", "## Rules for close calls", ""] + [f"- {r}" for r in t["rules"]]

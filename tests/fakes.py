@@ -30,9 +30,9 @@ class FakeTeacher:
         return self.fill(schema, rng, prompt)
 
     def task(self):
-        names = {"choice": ["red", "green", "blue"], "yes_no": ["yes", "no"], "scale": ["low", "middle", "high"]}[self.question]
+        names = {"choice": ["red", "green", "blue"], "many": ["red", "green", "blue", "pink", "grey", "teal", "gold"], "yes_no": ["yes", "no"], "scale": ["low", "middle", "high"]}[self.question]
         return {"title": "t", "input_is": "a text", "written_by": "someone", "rules": ["r1", "r2", "r3"], "assumptions": ["a"],
-                "questions": [{"id": "Main One", "type": self.question, "instructions": "Which?", "options_named_in_sentence": True, "options": [{"name": n, "meaning": f"about {n}"} for n in names]}]}
+                "questions": [{"id": "Main One", "type": "choice" if self.question == "many" else self.question, "instructions": "Which?", "options_named_in_sentence": True, "options": [{"name": n, "meaning": f"about {n}"} for n in names]}]}
 
     def fill(self, schema, rng, prompt, key=""):
         kind = schema["type"]

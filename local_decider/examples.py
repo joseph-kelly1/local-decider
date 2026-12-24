@@ -270,6 +270,17 @@ def record(task, text, answers=None, shares=None):
     return {"state": text, "questions": questions}
 
 
+def can_be_short(task):
+    """With many options, most of the input is their descriptions, and names alone say enough. Leaving the descriptions out
+    is about three times faster without a GPU. With few options, or yes and no, the descriptions carry the meaning."""
+    return all(q["type"] == "choice" and len(q["options"]) >= 6 for q in task["questions"])
+
+
+def shorten(rec):
+    """The same example with option names only."""
+    return {**rec, "questions": {k: {**q, "criteria": dict.fromkeys(q["criteria"])} for k, q in rec["questions"].items()}}
+
+
 def engine_keys(question):
     """Option name -> the key the engine reports its probability under."""
     if question["type"] == "yes_no":

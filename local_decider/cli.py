@@ -48,16 +48,18 @@ def decide(a):
     task, trained = read_json(folder / "task.json"), choice["model"] == "trained"
     gpu = next((i for i, free, _ in engine.gpus() if free > 5), None) if not a.cpu else None
     model = engine.Decider(folder / "model" if trained else engine.START, gpu, folder / "engine.log")
+    short = gpu is None and (card.get("short") or {}).get("use")
+    settings = card["short"] if short else card
     try:
         for text in [a.text] if a.text is not None else (line.rstrip("\n") for line in sys.stdin):
             if not text.strip():
                 raise SystemExit("There is nothing to decide on: the text is empty.")
-            got = model.ask(examples.record(task, text))
+            got = model.ask(examples.shorten(examples.record(task, text)) if short else examples.record(task, text))
             answers = {}
             for q in task["questions"]:
-                p = report.softmax(report.by_name(q, got["logits"][q["id"]]), card["temperature"])
+                p = report.softmax(report.by_name(q, got["logits"][q["id"]]), settings["temperature"])
                 pick = max(p, key=p.get)
-                cutoff = card["cutoffs"][q["id"]]
+                cutoff = settings["cutoffs"][q["id"]]
                 answers[q["id"]] = {"answer": pick, "confidence": round(p[pick], 4), "probabilities": {k: round(v, 4) for k, v in p.items()}, "needs_review": cutoff is None or p[pick] < cutoff}
             print(json.dumps({"model": a.name, "answers": answers}, ensure_ascii=False), flush=True)
     finally:

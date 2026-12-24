@@ -36,12 +36,16 @@ def spearman(a, b):
     return sum((x - m) * (y - m) for x, y in zip(a, b)) / (sum((x - m) ** 2 for x in a) * sum((y - m) ** 2 for y in b)) ** .5
 
 
-models = [m for m in ("untrained", "trained") if m in choice["all"]]
+models = [m for m in ("untrained", "trained", "short") if m in choice["all"]]
 out, hits = {"project": name, "human": human, "n": len(rows)}, {}
 for m in models:
     scores = folder / f"human_{human}.{m}.json"
     if not scores.exists():
-        engine.score(engine.START if m == "untrained" else folder / "model", [(folder / f"human_{human}.jsonl", scores)], gpu, folder / "engine.log")
+        source = folder / f"human_{human}.jsonl"
+        if m == "short":     # option names only
+            source = folder / f"human_{human}.short.jsonl"
+            write_jsonl(source, [examples.shorten(json.loads(l)) for l in open(folder / f"human_{human}.jsonl")])
+        engine.score(engine.START if m == "untrained" else folder / "model", [(source, scores)], gpu, folder / "engine.log")
     s, c = read_json(scores)["rows"], choice["all"][m]
     if ordinal:
         level = [sum(i * v for i, v in enumerate(report.softmax(report.by_name(q, x[q["id"]]), c["temperature"]).values())) for x in s]
@@ -55,7 +59,7 @@ for m in models:
     out[m]["by_label"] = {l: round(sum(j["right"] for j in lines if j["answer"] == l) / sum(j["answer"] == l for j in lines), 2) for l in examples.names(q)}
     own = report.measure(report.judged(task, [json.loads(l) for l in open(folder / "exam.rows.jsonl")], read_json(folder / f"exam.{m}.json")["rows"], c["temperature"]), c["cutoffs"][q["id"]])
     out[m]["own_exam_accuracy"], out[m]["own_exam_alone_accuracy"], out[m]["own_tuning_accuracy"] = round(own["accuracy"], 3), own["alone_accuracy"] and round(own["alone_accuracy"], 3), round(c["accuracy"], 3)
-if len(hits) == 2:
+if len(hits) >= 2:
     d = [a - b for a, b in zip(hits["trained"], hits["untrained"])]; R = random.Random(0)
     b = sorted(sum(R.choices(d, k=len(d))) / len(d) for _ in range(2000)); out["gain"] = [round(x, 3) for x in (sum(d) / len(d), b[50], b[1949])]
 write_json(D / f"check_{name}_{human}.json", out); print(json.dumps(out))

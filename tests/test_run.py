@@ -70,6 +70,16 @@ class RunTest(unittest.TestCase):
         run_once(folder, split=.6)
         self.assertGreater(len(store.read_json(folder / "run.json")["done"]["clarify"]["unclear"]), 1)
 
+    def test_many_options_get_a_short_form(self):
+        folder = start("sort", name="many")
+        card = run_once(folder, question="many")
+        self.assertTrue(card["short"]["use"])
+        practice = store.read_lines(folder / "practice.jsonl")
+        bare = [r["questions"]["main_one"]["criteria"]["red"] is None for r in practice]
+        self.assertEqual(sum(bare), len(bare) // 2)
+        self.assertIn("option names only", (folder / "scorecard.md").read_text())
+        self.assertIsNone(run_once(start("sort", name="few"))["short"])
+
     def test_no_text_is_in_two_sets(self):
         folder = start("sort", name="sets")
         run_once(folder)
