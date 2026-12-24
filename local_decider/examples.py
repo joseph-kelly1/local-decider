@@ -47,8 +47,8 @@ Rules:
 {chr(10).join('- ' + r for r in task['rules'])}
 {avoid}
 List short descriptions (5 to 15 words each) of what such an input could be about:
-- plain: 12 clearly different everyday situations. Cover the whole range, common and uncommon.
-- tricky: 8 situations where the answer is still "{option['name']}" but a careless reader would pick one of the other answers."""
+- plain: 12 clearly different situations where "{option['name']}" is obviously the right answer. Cover the whole range, common and uncommon.
+- tricky: 8 situations where "{option['name']}" is still the right answer but a careless reader would pick one of the others."""
             schema = obj(plain=listing(TEXT, 12, 12), tricky=listing(TEXT, 8, 8))
             key = seed + 97 * part + sum(map(ord, option["name"]))
             answer = ask_checked(teacher, prompt, schema, lambda a: a, key, 0.9, log)
