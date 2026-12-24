@@ -26,3 +26,7 @@ rows = list(csv.DictReader(io.StringIO((D / "formality.csv").read_text())))
 key = next(k for k in rows[0] if "score" in k.lower() or "formality" in k.lower())
 rows = sorted({(r[next(k for k in r if k.lower() in ("text", "sentence"))], float(r[key])) for r in rows}); R.shuffle(rows)
 save("formality", rows[:600])
+
+# M0's exam (CLINC150, CC BY 3.0): 900 bank messages, 30 options
+bank = Path(__file__).parents[1] / "m0" / "data" / "exam.json"
+if bank.exists(): save("bank", [tuple(r) for r in json.loads(bank.read_text())])
