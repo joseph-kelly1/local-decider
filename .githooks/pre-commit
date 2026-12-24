@@ -1,0 +1,13 @@
+#!/bin/bash
+# Blocks commits that look like they contain secrets, personal details or large files.
+# Enable once per clone: git config core.hooksPath .githooks
+fail=0
+patterns='-----BEGIN [A-Z ]*PRIVATE KEY|sk-(ant-|or-|proj-)?[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|hf_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}'
+personal='/home/[a-z][a-z0-9_-]+/|/Users/[A-Za-z][A-Za-z0-9_-]+/|192\.168\.[0-9]+\.[0-9]+|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.(edu|com|org|net)'
+while IFS= read -r -d '' f; do
+  [ "$f" = .githooks/pre-commit ] && continue
+  if git show ":$f" | grep -InE -e "$patterns" >/dev/null; then echo "BLOCKED: possible secret in $f"; fail=1; fi
+  if git show ":$f" | grep -InE -e "$personal" | grep -vE 'noreply|example\.com' >/dev/null; then echo "BLOCKED: possible personal detail in $f"; fail=1; fi
+  if [ "$(git cat-file -s ":$f")" -gt 1000000 ]; then echo "BLOCKED: $f is over 1 MB"; fail=1; fi
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+[ $fail = 0 ] || { echo "Fix the file, or use --no-verify if you are sure."; exit 1; }

@@ -1,0 +1,36 @@
+# Local Decider
+
+**Describe a decision in one sentence. Get a small model that makes it on your own computer.**
+
+> **Status: early research.** There is no app to install yet. We are testing whether the idea works before building the interface.
+
+For example: "Sort support messages into billing, shipping or returns."
+
+A larger "teacher" model turns that sentence into practice examples. The app then trains a small decision model on them. You don't answer questions, label data or write code.
+
+## What makes it different
+
+- **It decides; it can't talk.** The layer that writes text is removed and replaced with one that can only choose from the options you give it, with a confidence for each.
+- **It's local.** The finished model trains and runs on your machine.
+- **It's hands-off.** One sentence in, a working model out.
+- **Use the teacher you already have.** The plan is to support Ollama, or signing in with an account such as ChatGPT or Claude.
+
+## Progress
+
+| Milestone | Status |
+|---|---|
+| M0: prove a small model improves from teacher-written examples | **In progress** ([details](experiments/m0/README.md)) |
+| M1: command-line version | Not started |
+| M2: check reported scores against human labels | Not started |
+| M3: account sign-in and browser interface | Not started |
+| M4: installer and first release | Not started |
+
+See [PROGRESS.md](PROGRESS.md) for the log and [SPEC.md](SPEC.md) for the full plan.
+
+## Contributing
+
+After cloning, turn on the check that blocks secrets and personal details from being committed:
+
+```bash
+git config core.hooksPath .githooks
+```

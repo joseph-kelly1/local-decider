@@ -1,0 +1,68 @@
+# Secrets and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+*credential*
+*secret*
+*token*.json
+auth.json
+.netrc
+.npmrc
+.pypirc
+
+# User data and app state
+*.sqlite
+*.sqlite3
+*.db
+/projects/
+/exports/
+*.csv
+*.jsonl
+
+# Models, checkpoints and training output
+*.safetensors
+*.gguf
+*.pt
+*.pth
+*.bin
+*.onnx
+runs/
+runs_*
+checkpoints/
+wandb/
+.cache/
+
+# Experiments: keep the scripts and write-ups only
+experiments/*/kev/
+experiments/*/data/
+experiments/*/out/
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Node
+node_modules/
+
+# Editors, tools and OS
+.claude/
+CLAUDE.local.md
+.t3/
+.idea/
+.vscode/
+.DS_Store
