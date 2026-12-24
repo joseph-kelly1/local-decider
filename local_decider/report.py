@@ -84,13 +84,14 @@ def measure(lines, cutoff):
 def verdict(m):
     if m["accuracy"] - m["margin"] >= .85 and m["alone_share"] >= .6 and (m["alone_accuracy"] or 0) >= .93:
         return "ready"
-    if m["alone_share"] >= .25 and (m["alone_accuracy"] or 0) >= .9:
+    useful = m["accuracy"] - m["margin"] >= .75 and m["accuracy"] >= m["most_common"] + .1
+    if useful or m["alone_share"] >= .25 and (m["alone_accuracy"] or 0) >= .9:
         return "use with review"
     return "not reliable"
 
 
 VERDICTS = {"ready": "Ready. Let it decide alone when it is confident, and check the rest.",
-            "use with review": "Use with review. It can handle some inputs alone; a person should check the others.",
+            "use with review": "Use with review. It is often right, but a person should check the answers it is less sure of.",
             "not reliable": "Not reliable enough to use. A clearer sentence or a stronger teacher may help."}
 
 

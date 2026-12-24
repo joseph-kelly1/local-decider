@@ -124,6 +124,12 @@ class PartsTest(unittest.TestCase):
         self.assertAlmostEqual(report.fit_cutoff(lines), .49, places=1)
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": False}] * 40))
 
+    def test_verdict(self):
+        m = {"accuracy": .87, "margin": .04, "alone_share": 0, "alone_accuracy": None, "most_common": .37}
+        self.assertEqual(report.verdict(m), "use with review")
+        self.assertEqual(report.verdict({**m, "most_common": .85}), "not reliable")
+        self.assertEqual(report.verdict({**m, "accuracy": .93, "alone_share": .8, "alone_accuracy": .98}), "ready")
+
     def test_sets_get_different_situations(self):
         rows = [{"option": "a", "part": 0, "plain": [f"p{i}" for i in range(12)], "tricky": [f"t{i}" for i in range(8)]}]
         parts = [set(examples.share_situations(rows, s, "a")) for s in examples.SETS]
