@@ -8,7 +8,7 @@ from .store import Project, home, read_json, read_lines, slug, write_json, write
 from .teacher import Ollama
 
 MODES = {   # examples per set, and how fast to learn from them
-    "quick": {"practice": 300, "tuning": 100, "exam": 300, "rate": 6e-5, "epochs": 2},
+    "quick": {"practice": 300, "tuning": 200, "exam": 300, "rate": 6e-5, "epochs": 2},
     "full": {"practice": 1200, "tuning": 200, "exam": 500, "rate": 6e-5, "epochs": 2},
 }
 GOOD_ENOUGH = .95      # an untrained model that already matches the teacher this often isn't trained

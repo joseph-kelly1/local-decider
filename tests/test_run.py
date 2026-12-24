@@ -132,8 +132,9 @@ class PartsTest(unittest.TestCase):
         self.assertIs(examples.record({"questions": [q]}, "x", {"q": "no"})["questions"]["q"]["label"], False)
 
     def test_cutoff(self):
-        lines = [{"sure": 1 - i / 100, "right": i < 50} for i in range(100)]
-        self.assertAlmostEqual(report.fit_cutoff(lines), .49, places=1)
+        lines = [{"sure": 1 - i / 200, "right": i < 100} for i in range(200)]
+        self.assertAlmostEqual(report.fit_cutoff(lines), .5, delta=.03)
+        self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": True}] * 10))      # too few to be sure
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": False}] * 40))
 
     def test_verdict(self):

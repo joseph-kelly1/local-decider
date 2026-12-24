@@ -43,13 +43,15 @@ def fit_temperature(task, rows, scores):
 
 
 def fit_cutoff(lines, target=TARGET):
-    """The lowest confidence at which the tuning set is still answered right often enough. None if there isn't one."""
+    """The lowest confidence at which the tuning set is still answered right often enough, with one standard error to
+    spare so that a lucky tuning set doesn't let the model decide too much alone. None if there isn't one."""
     ranked = sorted(lines, key=lambda j: -j["sure"])
     best, right = None, 0
     for n, j in enumerate(ranked, 1):
         right += j["right"]
         last_of_ties = n == len(ranked) or ranked[n]["sure"] < j["sure"]
-        if last_of_ties and n >= min(20, len(ranked)) and right / (n + 1) >= target:   # n + 1: allow for a small set being lucky
+        rate = right / (n + 1)      # n + 1: even a perfect score on a few examples isn't certainty
+        if last_of_ties and rate - math.sqrt(rate * (1 - rate) / n) >= target:
             best = j["sure"]
     return best
 
