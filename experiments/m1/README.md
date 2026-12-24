@@ -35,6 +35,10 @@ Every run got one sentence and nothing else. The models were then checked on exa
 - **A reviewer model fixes meaning but breaks structure.** It turned a scale into unordered options and added "other" to a list the sentence spelled out. Code now enforces those rules. It also deleted a question the sentence asked for, so the app now double-checks every dropped question.
 - **The cutoff for deciding alone needs about 200 tuning examples.** With 100, one run let the model decide 97% of cases alone and it got only 91% of them right (`cutoffs.py`).
 
+## Two questions in one sentence
+
+"For each restaurant review, say whether it is mainly about food, service or price, and whether the customer is angry" now gives two separate questions. A small run (80 practice examples) matched the teacher on 97% of each (±5). It has not been checked against people's labels.
+
 ## Stopping and resuming
 
 A run was killed with `kill -9` during training. The training process ended with it, and `resume` went straight back to training with every example kept. An automated test kills a run after every few teacher requests and checks that the result is identical to an uninterrupted one. A stop during training repeats the training step (4 to 18 minutes).
