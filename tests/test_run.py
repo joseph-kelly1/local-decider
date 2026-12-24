@@ -100,6 +100,8 @@ class PartsTest(unittest.TestCase):
         t = plan.tidy(self.task("choice", "billing", "returns", "other"), "Sort into billing or return")
         self.assertEqual(examples.names(t["questions"][0]), ["billing", "returns"])
         self.assertEqual(t["rules"], ["Prefer billing."])
+        t = plan.tidy(self.task("choice", "billing", "returns"), "Sort into billing or return")
+        self.assertEqual(t["rules"], ["Prefer billing."])
         t = plan.tidy(self.task("choice", "bug", "feature", "other"), "Triage my issues")
         self.assertEqual(len(t["questions"][0]["options"]), 3)
         t = plan.tidy(self.task("choice", "billing", "returns", "other"), "Sort into billing, returns or other")

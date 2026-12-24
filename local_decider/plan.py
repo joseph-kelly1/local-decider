@@ -87,9 +87,10 @@ def tidy(task, sentence, first=None):
                 q["type"], q["options"] = "scale", named
             elif len(named) >= 2 and all(in_sentence(o["name"], sentence) for o in named) and not any(in_sentence(n, sentence) for n in extra):
                 q["options"] = named
-        gone = [n for n in extra if n not in {o["name"].lower() for o in q["options"]}]
-        if gone:
-            task["rules"] = [r for r in task["rules"] if not any(re.search(rf"\b(choose|pick|answer|use|as|select)\W+{re.escape(n)}\b", r.lower()) for n in gone)]
+    # rules that send inputs to an option that doesn't exist
+    gone = CATCH_ALL - {o["name"].lower() for q in task["questions"] for o in q["options"]}
+    sends = re.compile(rf"\b(choose|pick|answer|use|as|select)\W+({'|'.join(map(re.escape, sorted(gone)))})\b")
+    task["rules"] = [r for r in task["rules"] if not sends.search(r.lower())]
     return check_task(task)
 
 
