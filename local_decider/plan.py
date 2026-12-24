@@ -30,7 +30,7 @@ GUIDE = """How to fill it in:
 - options for "scale": 3 to 5 levels, ordered from lowest to highest.
 - options for "choice": if the sentence names the options, use exactly those, with the same names, and add none. If it doesn't, choose the fewest options that cover nearly every likely input without overlapping, and make the last one "other" if some inputs would fit none.
 - option names: 1 to 3 plain words. meaning: one sentence of at most 25 words saying what belongs there.
-- rules: how to decide inputs that seem to fit two options or are unclear. Each rule names the answer to give. "other" is for inputs that fit no option, not for unclear ones.
+- rules: how to decide inputs that seem to fit two options or are unclear. Each rule names the answer to give. "other" is for inputs that fit no option, not for unclear ones. Follow the ordinary meaning of the option names, the way most people would sort things by hand: never invent an exception that would surprise the person who wrote the sentence.
 - assumptions: what you had to guess about what the person wants."""
 
 
@@ -112,7 +112,7 @@ def review(teacher, sentence, task, seed, log):
 Another person turned it into this plan:
 {json.dumps(task, indent=1, ensure_ascii=False)}
 
-Check the plan against the sentence. Look for: options the sentence names that are missing, renamed or added to; questions nobody asked for; options that overlap; inputs that fit nowhere; rules that contradict the sentence or each other; meanings that are vague.
+Check the plan against the sentence. Look for: options the sentence names that are missing, renamed or added to; questions nobody asked for; options that overlap; inputs that fit nowhere; rules that contradict the sentence, each other or the ordinary meaning of an option's name; meanings that are vague.
 The JSON layout itself is fixed, so don't comment on it. List only problems that would lead to wrong decisions (an empty list is fine). Then return the whole plan with the problems fixed and everything else unchanged.
 
 {GUIDE}"""

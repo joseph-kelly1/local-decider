@@ -14,6 +14,7 @@ MODES = {   # examples per set, and how fast to learn from them
 GOOD_ENOUGH = .95      # an untrained model that already matches the teacher this often isn't trained
 TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
 REWRITES = 2
+SMALL_SET = 600        # up to this many examples are practised in both forms; larger sets alternate
 TOP_UPS = 2            # extra rounds for answers that came out short
 
 
@@ -160,7 +161,10 @@ class Run:
         if short:
             rows = [examples.shorten(r) for r in rows]
         elif name == "practice" and examples.can_be_short(self.task):   # practise both forms
-            rows = [examples.shorten(r) if i % 2 else r for i, r in enumerate(rows)]
+            if len(rows) <= SMALL_SET:
+                rows += [examples.shorten(r) for r in rows]
+            else:
+                rows = [examples.shorten(r) if i % 2 else r for i, r in enumerate(rows)]
         write_jsonl(path, rows)
         return path
 
