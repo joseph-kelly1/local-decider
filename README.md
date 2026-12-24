@@ -2,7 +2,7 @@
 
 **Describe a decision in one sentence. Get a small model that makes it on your own computer.**
 
-> **Status: early research.** There is no app to install yet. The first test worked: a 0.8B model trained only on teacher-written examples went from 83.3% to 91.4% on real, human-labelled messages. With a stronger teacher it averaged 94.2%.
+> **Status: early, but it works from the command line.** One sentence produced a model that sorts real bank messages into 30 topics with 92.6% accuracy, up from 84.2% before training. There is no graphical app yet, and training needs Linux and an NVIDIA GPU.
 
 For example: "Sort support messages into billing, shipping or returns."
 
@@ -15,13 +15,32 @@ A larger "teacher" model turns that sentence into practice examples. The app the
 - **It's hands-off.** One sentence in, a working model out.
 - **Use the teacher you already have.** The plan is to support Ollama, or signing in with an account such as ChatGPT or Claude.
 
+## Try it
+
+You need Linux, an NVIDIA GPU with at least 6 GB of memory, [Ollama](https://ollama.com), [uv](https://docs.astral.sh/uv/) and git. The teacher used so far, `gemma4:26b-a4b`, wants about 24 GB of GPU memory. Smaller teachers are untested.
+
+```bash
+ollama pull gemma4:26b-a4b
+uv tool install git+https://github.com/joseph-kelly1/local-decider
+local-decider make "Tell me if a text message is spam."
+```
+
+The first run also downloads the training engine (several GB). After that, a run takes about 15 to 25 minutes on two V100 GPUs. Add `--mode full` for four times the examples. If it stops for any reason, `local-decider resume <name>` carries on from the last saved step.
+
+```bash
+local-decider decide <name> "You have won a prize! Call now"
+local-decider show <name>      # the scorecard
+```
+
+A finished model runs without a GPU or an internet connection.
+
 ## Progress
 
 | Milestone | Status |
 |---|---|
 | M0: prove a small model improves from teacher-written examples | **Done: 83.3% → 91.4%** ([details](experiments/m0/README.md)) |
-| M1: command-line version | **Next** |
-| M2: check reported scores against human labels | Not started |
+| M1: command-line version | **Works with Ollama** ([results](experiments/m1/README.md)) |
+| M2: check reported scores against human labels | Started: 4 tasks checked |
 | M3: account sign-in and browser interface | Not started |
 | M4: installer and first release | Not started |
 
@@ -39,4 +58,4 @@ git config core.hooksPath .githooks
 
 Copyright 2026 joseph-kelly1. Licensed under the [Apache License 2.0](LICENSE).
 
-The experiments download other projects and datasets, which keep their own licences: [Kev](https://github.com/jaredpalmer/kev) (Apache-2.0) and [CLINC150](https://github.com/clinc/oos-eval) (CC BY 3.0).
+The experiments download other projects and datasets, which keep their own licences: [Kev](https://github.com/jaredpalmer/kev) (Apache-2.0) and [CLINC150](https://github.com/clinc/oos-eval) (CC BY 3.0), [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) (CC BY 4.0), [MASSIVE](https://github.com/alexa/massive) (CC BY 4.0) and [Pavlick formality scores](https://huggingface.co/datasets/osyvokon/pavlick-formality-scores) (CC BY 3.0).

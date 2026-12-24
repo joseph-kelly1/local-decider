@@ -113,7 +113,7 @@ class Ollama:
         _call(self.url, "/api/generate", {"model": name, "keep_alive": 0}, timeout=120)
 
     def load(self, name, context, forever):
-        _call(self.url, "/api/generate", {"model": name, "keep_alive": -1 if forever else "5m", "options": {"num_ctx": context}}, timeout=1800)
+        _call(self.url, "/api/generate", {"model": name, "keep_alive": -1 if forever else "5m", "options": {"num_ctx": context} if context else {}}, timeout=1800)
 
 
 def ask_checked(teacher, prompt, schema, check, seed, temperature, log=print, tries=5):
