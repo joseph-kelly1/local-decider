@@ -40,6 +40,21 @@ The trained part is a 63 MB file on top of the base model.
 
 **Speed-up package:** `flash-linear-attention` works on V100s and cut time per example from 0.94 s to 0.64 s in a short test, with identical loss. It needs `triton==3.7.1` and a C compiler, and its first run is slow while it compiles. The ready-made `causal_conv1d` build doesn't support V100s. That step takes only about 6% of the time.
 
+## Running it without a GPU
+
+The trained model (1,177 examples) ran on 4 cores of a 2014 server CPU (Xeon E5-2699 v3) with the GPU hidden. Not yet tried on a real laptop.
+
+| Setup | Input length | Time per decision | Peak memory | Correct (same 300 exam messages) |
+|---|---|---|---|---|
+| Options with descriptions | 507 tokens | about 3.2 s | 5.6 GB | 92.0% (scored on GPU; CPU gave the same answer on 20 of 20) |
+| Option names only | 145 tokens | about 1.1 s | 5.5 GB | 89.7% |
+| Option names only, simple 8-bit compression | 145 tokens | about 1.0 s | 8.6 GB while loading | 81.0% |
+
+- **Time depends mostly on input length,** and with 30 options most of the input is the option list.
+- **Names only is about three times faster** and costs 2.3 points (0.3 to 5.0), even though this model was trained with descriptions. Training with short options may close the gap; not tested.
+- **PyTorch's simple 8-bit compression isn't worth it:** 8.7 points less accurate (5.3 to 12.3) and barely faster on short inputs.
+- Other jobs were using the server, so times are approximate. Script: `cpu.py`.
+
 **Limits:** one task, one dataset, one random seed. CLINC150 is public, so the teacher may have seen it before. The option names were given, not invented by the teacher.
 
 `nohead.py` confirms the loaded model has no text output layer and can't generate text.

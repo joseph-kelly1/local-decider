@@ -323,7 +323,7 @@ App server ---- SQLite + project folders
 | Older NVIDIA without bf16 (such as V100) | Kev-0.8B; 4B only if fp16 works | 0.8B works in fp32 (M0); 4B not tested |
 | Apple Silicon | Runs in v1.0; training in v1.1 | Kev supports it; not tested by us |
 | Windows | Through WSL, after Linux and Mac | To be tested |
-| No GPU | Runs 0.8B; training not offered | Speed to be measured |
+| No GPU, 16 GB RAM | Runs 0.8B; training not offered | 5.6 GB of memory and 1–3 s per decision on 4 older server cores with 30 options; not yet tried on a laptop |
 
 ## Not in v1
 

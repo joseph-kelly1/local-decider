@@ -4,6 +4,7 @@ Newest first.
 
 ## 2026-12-24
 
+- **The trained model runs without a GPU.** On 4 older CPU cores it used 5.6 GB of memory and took about 3 seconds per decision, or about 1 second with option names only. [Details](experiments/m0/README.md#running-it-without-a-gpu).
 - **Licence added:** Apache-2.0.
 - **M0 passed: the idea works.** A 0.8B model trained only on teacher-written examples went from 83.3% to **91.4%** on 900 human-labelled messages. It now handles far more messages with confidence. [Full results](experiments/m0/README.md).
   - Training used about 4 GB of GPU memory and took 41 minutes on one V100.
