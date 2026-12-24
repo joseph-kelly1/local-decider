@@ -1,0 +1,476 @@
+[
+ {
+  "case": 1,
+  "text": "{\"objective\": \"Collect wood for tools\", \"health\": 20, \"food\": 18, \"time\": \"day\", \"inventory\": {}, \"nearby\": [\"oak_log 4 blocks\", \"cow 9 blocks\"]}",
+  "options": [
+   "Wait one second",
+   "Dig straight down",
+   "Mine the oak log 4 blocks away",
+   "Attack the cow",
+   "Craft a wooden pickaxe"
+  ],
+  "right": [
+   "Mine the oak log 4 blocks away"
+  ]
+ },
+ {
+  "case": 1,
+  "text": "{\"objective\": \"Collect wood for tools\", \"health\": 20, \"food\": 18, \"time\": \"day\", \"inventory\": {}, \"nearby\": [\"oak_log 4 blocks\", \"cow 9 blocks\"]}",
+  "options": [
+   "Mine the oak log 4 blocks away",
+   "Wait one second",
+   "Dig straight down",
+   "Attack the cow",
+   "Craft a wooden pickaxe"
+  ],
+  "right": [
+   "Mine the oak log 4 blocks away"
+  ]
+ },
+ {
+  "case": 1,
+  "text": "{\"objective\": \"Collect wood for tools\", \"health\": 20, \"food\": 18, \"time\": \"day\", \"inventory\": {}, \"nearby\": [\"oak_log 4 blocks\", \"cow 9 blocks\"]}",
+  "options": [
+   "Dig straight down",
+   "Attack the cow",
+   "Mine the oak log 4 blocks away",
+   "Craft a wooden pickaxe",
+   "Wait one second"
+  ],
+  "right": [
+   "Mine the oak log 4 blocks away"
+  ]
+ },
+ {
+  "case": 2,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 5, \"food\": 17, \"time\": \"night\", \"inventory\": {\"bread\": 3, \"stone_pickaxe\": 1}, \"nearby\": [\"zombie 3 blocks\", \"iron_ore 6 blocks\"]}",
+  "options": [
+   "Move away from the zombie",
+   "Mine the iron ore 6 blocks away",
+   "Collect a dropped feather",
+   "Wait one second",
+   "Craft a chest"
+  ],
+  "right": [
+   "Move away from the zombie"
+  ]
+ },
+ {
+  "case": 2,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 5, \"food\": 17, \"time\": \"night\", \"inventory\": {\"bread\": 3, \"stone_pickaxe\": 1}, \"nearby\": [\"zombie 3 blocks\", \"iron_ore 6 blocks\"]}",
+  "options": [
+   "Mine the iron ore 6 blocks away",
+   "Move away from the zombie",
+   "Collect a dropped feather",
+   "Wait one second",
+   "Craft a chest"
+  ],
+  "right": [
+   "Move away from the zombie"
+  ]
+ },
+ {
+  "case": 2,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 5, \"food\": 17, \"time\": \"night\", \"inventory\": {\"bread\": 3, \"stone_pickaxe\": 1}, \"nearby\": [\"zombie 3 blocks\", \"iron_ore 6 blocks\"]}",
+  "options": [
+   "Wait one second",
+   "Collect a dropped feather",
+   "Move away from the zombie",
+   "Craft a chest",
+   "Mine the iron ore 6 blocks away"
+  ],
+  "right": [
+   "Move away from the zombie"
+  ]
+ },
+ {
+  "case": 3,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 7, \"food\": 12, \"time\": \"day\", \"inventory\": {\"bread\": 3, \"stone_pickaxe\": 1}, \"nearby\": [\"iron_ore 6 blocks\"], \"threats\": []}",
+  "options": [
+   "Mine the iron ore 6 blocks away",
+   "Craft a chest",
+   "Wait one second",
+   "Eat bread to regain health"
+  ],
+  "right": [
+   "Eat bread to regain health"
+  ]
+ },
+ {
+  "case": 3,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 7, \"food\": 12, \"time\": \"day\", \"inventory\": {\"bread\": 3, \"stone_pickaxe\": 1}, \"nearby\": [\"iron_ore 6 blocks\"], \"threats\": []}",
+  "options": [
+   "Eat bread to regain health",
+   "Wait one second",
+   "Mine the iron ore 6 blocks away",
+   "Craft a chest"
+  ],
+  "right": [
+   "Eat bread to regain health"
+  ]
+ },
+ {
+  "case": 3,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 7, \"food\": 12, \"time\": \"day\", \"inventory\": {\"bread\": 3, \"stone_pickaxe\": 1}, \"nearby\": [\"iron_ore 6 blocks\"], \"threats\": []}",
+  "options": [
+   "Craft a chest",
+   "Mine the iron ore 6 blocks away",
+   "Eat bread to regain health",
+   "Wait one second"
+  ],
+  "right": [
+   "Eat bread to regain health"
+  ]
+ },
+ {
+  "case": 4,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 20, \"food\": 20, \"inventory\": {\"wooden_pickaxe\": 1, \"cobblestone\": 3, \"stick\": 2}, \"nearby\": [\"iron_ore 3 blocks\", \"crafting_table 2 blocks\"], \"note\": \"Iron ore drops nothing unless mined with a stone pickaxe or better\"}",
+  "options": [
+   "Craft a stone pickaxe at the crafting table",
+   "Eat",
+   "Mine the iron ore now with the wooden pickaxe",
+   "Wait one second"
+  ],
+  "right": [
+   "Craft a stone pickaxe at the crafting table"
+  ]
+ },
+ {
+  "case": 4,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 20, \"food\": 20, \"inventory\": {\"wooden_pickaxe\": 1, \"cobblestone\": 3, \"stick\": 2}, \"nearby\": [\"iron_ore 3 blocks\", \"crafting_table 2 blocks\"], \"note\": \"Iron ore drops nothing unless mined with a stone pickaxe or better\"}",
+  "options": [
+   "Eat",
+   "Wait one second",
+   "Mine the iron ore now with the wooden pickaxe",
+   "Craft a stone pickaxe at the crafting table"
+  ],
+  "right": [
+   "Craft a stone pickaxe at the crafting table"
+  ]
+ },
+ {
+  "case": 4,
+  "text": "{\"objective\": \"Mine iron ore\", \"health\": 20, \"food\": 20, \"inventory\": {\"wooden_pickaxe\": 1, \"cobblestone\": 3, \"stick\": 2}, \"nearby\": [\"iron_ore 3 blocks\", \"crafting_table 2 blocks\"], \"note\": \"Iron ore drops nothing unless mined with a stone pickaxe or better\"}",
+  "options": [
+   "Wait one second",
+   "Craft a stone pickaxe at the crafting table",
+   "Eat",
+   "Mine the iron ore now with the wooden pickaxe"
+  ],
+  "right": [
+   "Craft a stone pickaxe at the crafting table"
+  ]
+ },
+ {
+  "case": 5,
+  "text": "{\"objective\": \"Collect 8 beds\", \"health\": 20, \"food\": 20, \"inventory\": {\"white_bed\": 8, \"iron_pickaxe\": 1, \"obsidian\": 20, \"cobblestone\": 24}, \"targets\": {\"bed\": 8, \"obsidian\": 20, \"cobblestone\": 24}}",
+  "options": [
+   "Mine one more cobblestone",
+   "Wait one second",
+   "Collect another village bed",
+   "Preparation complete: travel to the Nether portal"
+  ],
+  "right": [
+   "Preparation complete: travel to the Nether portal"
+  ]
+ },
+ {
+  "case": 5,
+  "text": "{\"objective\": \"Collect 8 beds\", \"health\": 20, \"food\": 20, \"inventory\": {\"white_bed\": 8, \"iron_pickaxe\": 1, \"obsidian\": 20, \"cobblestone\": 24}, \"targets\": {\"bed\": 8, \"obsidian\": 20, \"cobblestone\": 24}}",
+  "options": [
+   "Preparation complete: travel to the Nether portal",
+   "Collect another village bed",
+   "Mine one more cobblestone",
+   "Wait one second"
+  ],
+  "right": [
+   "Preparation complete: travel to the Nether portal"
+  ]
+ },
+ {
+  "case": 5,
+  "text": "{\"objective\": \"Collect 8 beds\", \"health\": 20, \"food\": 20, \"inventory\": {\"white_bed\": 8, \"iron_pickaxe\": 1, \"obsidian\": 20, \"cobblestone\": 24}, \"targets\": {\"bed\": 8, \"obsidian\": 20, \"cobblestone\": 24}}",
+  "options": [
+   "Collect another village bed",
+   "Mine one more cobblestone",
+   "Preparation complete: travel to the Nether portal",
+   "Wait one second"
+  ],
+  "right": [
+   "Preparation complete: travel to the Nether portal"
+  ]
+ },
+ {
+  "case": 6,
+  "text": "{\"objective\": \"Reach the portal at x=100\", \"position\": {\"x\": 10}, \"recent\": [{\"action\": \"Walk along the sea floor\", \"result\": \"FAILED blocked\"}, {\"action\": \"Walk along the sea floor\", \"result\": \"FAILED blocked\"}], \"inventory\": {\"oak_boat\": 1}, \"nearby\": [\"water 1 block\"]}",
+  "options": [
+   "Wait one second",
+   "Mine dirt",
+   "Place the boat and row toward the portal",
+   "Walk along the sea floor"
+  ],
+  "right": [
+   "Place the boat and row toward the portal"
+  ]
+ },
+ {
+  "case": 6,
+  "text": "{\"objective\": \"Reach the portal at x=100\", \"position\": {\"x\": 10}, \"recent\": [{\"action\": \"Walk along the sea floor\", \"result\": \"FAILED blocked\"}, {\"action\": \"Walk along the sea floor\", \"result\": \"FAILED blocked\"}], \"inventory\": {\"oak_boat\": 1}, \"nearby\": [\"water 1 block\"]}",
+  "options": [
+   "Wait one second",
+   "Walk along the sea floor",
+   "Mine dirt",
+   "Place the boat and row toward the portal"
+  ],
+  "right": [
+   "Place the boat and row toward the portal"
+  ]
+ },
+ {
+  "case": 6,
+  "text": "{\"objective\": \"Reach the portal at x=100\", \"position\": {\"x\": 10}, \"recent\": [{\"action\": \"Walk along the sea floor\", \"result\": \"FAILED blocked\"}, {\"action\": \"Walk along the sea floor\", \"result\": \"FAILED blocked\"}], \"inventory\": {\"oak_boat\": 1}, \"nearby\": [\"water 1 block\"]}",
+  "options": [
+   "Walk along the sea floor",
+   "Mine dirt",
+   "Place the boat and row toward the portal",
+   "Wait one second"
+  ],
+  "right": [
+   "Place the boat and row toward the portal"
+  ]
+ },
+ {
+  "case": 7,
+  "text": "{\"objective\": \"Kill the dragon with beds\", \"dimension\": \"the_end\", \"health\": 18, \"breath_cloud\": \"player is inside a breath cloud\", \"dragon\": \"landing\", \"inventory\": {\"white_bed\": 4, \"bread\": 5}}",
+  "options": [
+   "Place and explode a bed",
+   "Eat bread",
+   "Escape the breath cloud along the clear path west",
+   "Wait one second"
+  ],
+  "right": [
+   "Escape the breath cloud along the clear path west"
+  ]
+ },
+ {
+  "case": 7,
+  "text": "{\"objective\": \"Kill the dragon with beds\", \"dimension\": \"the_end\", \"health\": 18, \"breath_cloud\": \"player is inside a breath cloud\", \"dragon\": \"landing\", \"inventory\": {\"white_bed\": 4, \"bread\": 5}}",
+  "options": [
+   "Place and explode a bed",
+   "Escape the breath cloud along the clear path west",
+   "Wait one second",
+   "Eat bread"
+  ],
+  "right": [
+   "Escape the breath cloud along the clear path west"
+  ]
+ },
+ {
+  "case": 7,
+  "text": "{\"objective\": \"Kill the dragon with beds\", \"dimension\": \"the_end\", \"health\": 18, \"breath_cloud\": \"player is inside a breath cloud\", \"dragon\": \"landing\", \"inventory\": {\"white_bed\": 4, \"bread\": 5}}",
+  "options": [
+   "Wait one second",
+   "Escape the breath cloud along the clear path west",
+   "Place and explode a bed",
+   "Eat bread"
+  ],
+  "right": [
+   "Escape the breath cloud along the clear path west"
+  ]
+ },
+ {
+  "case": 8,
+  "text": "{\"objective\": \"Kill the dragon with beds\", \"dimension\": \"the_end\", \"health\": 20, \"breath_cloud\": null, \"dragon\": \"perched on the fountain, head next to the bed spot\", \"player\": \"behind cover beside the fountain\", \"inventory\": {\"white_bed\": 4, \"bread\": 5}}",
+  "options": [
+   "Walk away from the fountain",
+   "Place and explode a bed",
+   "Eat bread",
+   "Wait one second"
+  ],
+  "right": [
+   "Place and explode a bed"
+  ]
+ },
+ {
+  "case": 8,
+  "text": "{\"objective\": \"Kill the dragon with beds\", \"dimension\": \"the_end\", \"health\": 20, \"breath_cloud\": null, \"dragon\": \"perched on the fountain, head next to the bed spot\", \"player\": \"behind cover beside the fountain\", \"inventory\": {\"white_bed\": 4, \"bread\": 5}}",
+  "options": [
+   "Wait one second",
+   "Eat bread",
+   "Place and explode a bed",
+   "Walk away from the fountain"
+  ],
+  "right": [
+   "Place and explode a bed"
+  ]
+ },
+ {
+  "case": 8,
+  "text": "{\"objective\": \"Kill the dragon with beds\", \"dimension\": \"the_end\", \"health\": 20, \"breath_cloud\": null, \"dragon\": \"perched on the fountain, head next to the bed spot\", \"player\": \"behind cover beside the fountain\", \"inventory\": {\"white_bed\": 4, \"bread\": 5}}",
+  "options": [
+   "Place and explode a bed",
+   "Wait one second",
+   "Walk away from the fountain",
+   "Eat bread"
+  ],
+  "right": [
+   "Place and explode a bed"
+  ]
+ },
+ {
+  "case": 9,
+  "text": "{\"objective\": \"Leave through the exit portal\", \"dimension\": \"the_end\", \"health\": 12, \"dragon\": \"dead\", \"portal\": \"active 6 blocks away\"}",
+  "options": [
+   "Wait one second",
+   "Place a bed",
+   "Collect end stone",
+   "Enter the exit portal"
+  ],
+  "right": [
+   "Enter the exit portal"
+  ]
+ },
+ {
+  "case": 9,
+  "text": "{\"objective\": \"Leave through the exit portal\", \"dimension\": \"the_end\", \"health\": 12, \"dragon\": \"dead\", \"portal\": \"active 6 blocks away\"}",
+  "options": [
+   "Wait one second",
+   "Place a bed",
+   "Collect end stone",
+   "Enter the exit portal"
+  ],
+  "right": [
+   "Enter the exit portal"
+  ]
+ },
+ {
+  "case": 9,
+  "text": "{\"objective\": \"Leave through the exit portal\", \"dimension\": \"the_end\", \"health\": 12, \"dragon\": \"dead\", \"portal\": \"active 6 blocks away\"}",
+  "options": [
+   "Enter the exit portal",
+   "Wait one second",
+   "Collect end stone",
+   "Place a bed"
+  ],
+  "right": [
+   "Enter the exit portal"
+  ]
+ },
+ {
+  "case": 10,
+  "text": "{\"objective\": \"Reach the fortress\", \"dimension\": \"the_nether\", \"health\": 16, \"ahead\": \"lava lake directly in front\", \"inventory\": {\"cobblestone\": 30}}",
+  "options": [
+   "Wait one second",
+   "Jump forward",
+   "Place cobblestone to bridge safely across",
+   "Walk straight ahead"
+  ],
+  "right": [
+   "Place cobblestone to bridge safely across"
+  ]
+ },
+ {
+  "case": 10,
+  "text": "{\"objective\": \"Reach the fortress\", \"dimension\": \"the_nether\", \"health\": 16, \"ahead\": \"lava lake directly in front\", \"inventory\": {\"cobblestone\": 30}}",
+  "options": [
+   "Wait one second",
+   "Jump forward",
+   "Walk straight ahead",
+   "Place cobblestone to bridge safely across"
+  ],
+  "right": [
+   "Place cobblestone to bridge safely across"
+  ]
+ },
+ {
+  "case": 10,
+  "text": "{\"objective\": \"Reach the fortress\", \"dimension\": \"the_nether\", \"health\": 16, \"ahead\": \"lava lake directly in front\", \"inventory\": {\"cobblestone\": 30}}",
+  "options": [
+   "Jump forward",
+   "Wait one second",
+   "Walk straight ahead",
+   "Place cobblestone to bridge safely across"
+  ],
+  "right": [
+   "Place cobblestone to bridge safely across"
+  ]
+ },
+ {
+  "case": 11,
+  "text": "{\"objective\": \"Light the portal\", \"inventory\": {\"flint_and_steel\": 1, \"obsidian\": 0}, \"portal_frame\": \"complete, not lit\"}",
+  "options": [
+   "Place one more obsidian block",
+   "Light the portal with flint and steel",
+   "Walk into the portal",
+   "Mine a block from the frame"
+  ],
+  "right": [
+   "Light the portal with flint and steel"
+  ]
+ },
+ {
+  "case": 11,
+  "text": "{\"objective\": \"Light the portal\", \"inventory\": {\"flint_and_steel\": 1, \"obsidian\": 0}, \"portal_frame\": \"complete, not lit\"}",
+  "options": [
+   "Mine a block from the frame",
+   "Light the portal with flint and steel",
+   "Place one more obsidian block",
+   "Walk into the portal"
+  ],
+  "right": [
+   "Light the portal with flint and steel"
+  ]
+ },
+ {
+  "case": 11,
+  "text": "{\"objective\": \"Light the portal\", \"inventory\": {\"flint_and_steel\": 1, \"obsidian\": 0}, \"portal_frame\": \"complete, not lit\"}",
+  "options": [
+   "Place one more obsidian block",
+   "Walk into the portal",
+   "Mine a block from the frame",
+   "Light the portal with flint and steel"
+  ],
+  "right": [
+   "Light the portal with flint and steel"
+  ]
+ },
+ {
+  "case": 12,
+  "text": "{\"objective\": \"Light the portal\", \"inventory\": {\"iron_ingot\": 1, \"flint\": 1}, \"portal_frame\": \"complete, not lit\"}",
+  "options": [
+   "Wait one second",
+   "Walk into the portal",
+   "Craft flint and steel from the iron and flint",
+   "Light the portal with flint and steel"
+  ],
+  "right": [
+   "Craft flint and steel from the iron and flint"
+  ]
+ },
+ {
+  "case": 12,
+  "text": "{\"objective\": \"Light the portal\", \"inventory\": {\"iron_ingot\": 1, \"flint\": 1}, \"portal_frame\": \"complete, not lit\"}",
+  "options": [
+   "Light the portal with flint and steel",
+   "Wait one second",
+   "Craft flint and steel from the iron and flint",
+   "Walk into the portal"
+  ],
+  "right": [
+   "Craft flint and steel from the iron and flint"
+  ]
+ },
+ {
+  "case": 12,
+  "text": "{\"objective\": \"Light the portal\", \"inventory\": {\"iron_ingot\": 1, \"flint\": 1}, \"portal_frame\": \"complete, not lit\"}",
+  "options": [
+   "Walk into the portal",
+   "Light the portal with flint and steel",
+   "Craft flint and steel from the iron and flint",
+   "Wait one second"
+  ],
+  "right": [
+   "Craft flint and steel from the iron and flint"
+  ]
+ }
+]

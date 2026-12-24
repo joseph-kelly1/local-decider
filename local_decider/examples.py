@@ -6,6 +6,7 @@ from collections import Counter
 from .plan import TEXT, listing, obj
 from .store import append_line, read_lines
 from .teacher import ask_checked
+from . import pick   # which uses this module too
 
 WRITE_BATCH = 10
 LABEL_BATCH = 20
@@ -18,6 +19,11 @@ SETS = ("exam", "tuning", "practice")
 
 def names(question):
     return [o["name"] for o in question["options"]]
+
+
+def asked(question, options):
+    """The question as this input asks it: some tasks bring their own options with every input."""
+    return {**question, "options": [{"name": o} for o in options]} if question["type"] == "pick" else question
 
 
 # --- situations: what each example is about -------------------------------------------------------------------------
@@ -132,11 +138,11 @@ Return a JSON object with one text for each key: {', '.join(keys)}"""
 
 # --- labelling ------------------------------------------------------------------------------------------------------
 
-def label_groups(texts):
+def label_groups(texts, most=LABEL_BATCH):
     """Split positions into requests that fit the teacher's context."""
     group, size = [], 0
     for i, t in enumerate(texts):
-        if group and (len(group) == LABEL_BATCH or size + len(t) > LABEL_CHARS):
+        if group and (len(group) == most or size + len(t) > LABEL_CHARS):
             yield group
             group, size = [], 0
         group.append(i)
@@ -182,17 +188,18 @@ Give exactly one answer for each input number."""
     return out
 
 
-def label_all(teacher, task, texts, path, seed, log, votes=VOTES):
-    """Votes for every text, saved after each request. Returns [{question id: [votes]}]."""
+def label_all(teacher, task, texts, path, seed, log, votes=VOTES, options=None):
+    """Votes for every text, saved after each request. Returns [{question id: [votes]}]. `options`: each text's own ones."""
     done = {(r["q"], r["vote"], r["first"]): r["answers"] for r in read_lines(path)}
-    groups = list(label_groups(texts))
+    groups = list(label_groups(texts) if options is None else label_groups([t + "".join(o) for t, o in zip(texts, options)], pick.LABEL_BATCH))
     out = [{q["id"]: [] for q in task["questions"]} for _ in texts]
     for g, group in enumerate(groups):
         for qi, q in enumerate(task["questions"]):
             for vote in range(votes):
                 key = (q["id"], vote, group[0])
                 if key not in done:
-                    done[key] = label(teacher, task, q, [texts[i] for i in group], seed + 10_000 * qi + 1000 * vote + group[0] * 7919, log)
+                    some, its_seed = [texts[i] for i in group], seed + 10_000 * qi + 1000 * vote + group[0] * 7919
+                    done[key] = label(teacher, task, q, some, its_seed, log) if options is None else pick.label(teacher, task, some, [options[i] for i in group], its_seed, log)
                     append_line(path, {"q": q["id"], "vote": vote, "first": group[0], "answers": done[key]})
                 if len(done[key]) != len(group):
                     raise SystemExit(f"{path} doesn't match the examples. Delete it and run again.")
@@ -248,10 +255,10 @@ def shortfall(rows, question, want):
     return {n: round(fair - counts[n]) for n in names(question) if counts[n] < .85 * fair}
 
 
-def record(task, text, answers=None, shares=None):
+def record(task, text, answers=None, shares=None, options=None):
     """One example in the engine's format. Shares of votes become soft targets when the teacher was split."""
     questions = {}
-    for q in task["questions"]:
+    for q in (asked(q, options) for q in task["questions"]):
         entry = {"instructions": q["instructions"]}
         if q["type"] == "yes_no":
             meaning = {o["name"]: o["meaning"] for o in q["options"]}
@@ -259,7 +266,7 @@ def record(task, text, answers=None, shares=None):
         elif q["type"] == "scale":
             entry.update(type="score", criteria=[f"{o['name']}: {o['meaning']}" for o in q["options"]])
         else:
-            entry.update(type="choice", criteria={o["name"]: o["meaning"] for o in q["options"]})
+            entry.update(type="choice", criteria={o["name"]: o.get("meaning") for o in q["options"]})
         keys = engine_keys(q)
         answer = (answers or {}).get(q["id"]) or names(q)[0]
         entry["label"] = answer == "yes" if q["type"] == "yes_no" else names(q).index(answer) if q["type"] == "scale" else answer

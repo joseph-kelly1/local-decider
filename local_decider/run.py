@@ -3,7 +3,7 @@ import json
 import random
 import time
 
-from . import engine, examples, plan, report
+from . import engine, examples, pick, plan, report
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
 from .teacher import Ollama
 
@@ -64,13 +64,24 @@ class Run:
     # --- steps
 
     def plan(self):
-        task = plan.make_plan(self.teacher, self.p.state["sentence"], self.seed("plan") + 1, self.p.log)
+        sentence, seed = self.p.state["sentence"], self.seed("plan") + 1
+        if "options_change" not in self.p.state:
+            self.p.state["options_change"] = pick.options_change(self.teacher, sentence, seed + 50, self.p.log)
+            self.p.save()
+        changing = self.p.state["options_change"]
+        task = (pick if changing else plan).make_plan(self.teacher, sentence, seed, self.p.log)
         write_json(self.p.path("task.json"), task)
+        if changing:
+            self.p.log(f"  {task['questions'][0]['instructions']}  [options come with each input]")
+            return
         for q in task["questions"]:
             self.p.log(f"  {q['instructions']}  [{' / '.join(examples.names(q))}]")
 
     def situations(self):
         question = self.task["questions"][0]
+        if pick.is_pick(self.task):     # an input and its twin share a situation, and about four examples share one in all
+            per_area = max(20, round(sum(self.settings[s] for s in examples.SETS) / 4 / len(self.task["areas"])))
+            return pick.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), min(80, per_area), self.seed("plan") + 500, self.p.log)
         need = sum(self.settings[s] for s in examples.SETS) / len(question["options"])
         per_option = min(80, max(20, round(need / 5)))   # about five examples share a situation, written in different forms
         examples.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), per_option, self.seed("plan") + 500, self.p.log)
@@ -79,6 +90,8 @@ class Run:
         """Write and label one set. The labels often overrule the writer, which leaves some answers short, so top those up."""
         task, want, question = self.task, self.settings[name], self.task["questions"][0]
         seen = [examples.tokens(r["text"]) for other in examples.SETS if other != name for r in self.rows(other)]
+        if pick.is_pick(task):
+            return self.make_pick(name, want, seen)
         rows = self.write_and_label(name, 0, want, None, seen)
         overruled = sum(r["answers"] != r["intended"] for r in rows) / len(rows)
         for extra in range(1, TOP_UPS + 1):
@@ -96,6 +109,30 @@ class Run:
         counts = {n: sum(r["answers"][question["id"]] == n for r in rows) for n in examples.names(question)}
         self.p.log(f"  {len(rows)} examples; the teacher split on {unclear:.0%}; labels overruled the writer on {overruled:.0%}")
         return {"examples": len(rows), "unclear": round(unclear, 3), "overruled": round(overruled, 3), "answers": counts}
+
+    def make_pick(self, name, want, seen):
+        """One set whose options change with each input. Written in pairs, so an even number of examples is made and then cut."""
+        p, task, seed = self.p, self.task, self.seed(name)
+        situations, raw = read_lines(p.path("situations.jsonl")), p.path(f"{name}.written0.jsonl")
+        usable = lambda b: [{**x, "spec": s} for s, x in zip(b["specs"], b["pairs"]) if x]
+        batches = read_lines(raw)
+        kept, pairs = pick.keep_new([x for b in batches for x in usable(b)], seen), -(-want // 2)
+        for batch in range(len(batches), 3 * pairs // pick.WRITE_BATCH + 5):
+            if len(kept) >= pairs:
+                break
+            specs = pick.specs(task, situations, name, batch, seed)
+            line = {"specs": specs, "pairs": pick.write_batch(self.teacher, task, specs, seed + batch, p.log)}
+            examples.append_line(raw, line)
+            kept += pick.keep_new(usable(line), seen)
+            if (batch + 1) % 10 == 0:
+                p.log(f"  written {2 * len(kept)}/{want}")
+        rows = pick.rows_of(kept, seed)[:want]
+        labels = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"{name}.votes0.jsonl"), seed + 500, p.log, options=[r["options"] for r in rows])
+        rows = [{**r, **self.settled(task, v, r["options"])} for r, v in zip(rows, labels)]
+        write_jsonl(p.path(f"{name}.rows.jsonl"), rows)
+        unclear, overruled = sum(not r["clear"]["pick"] for r in rows) / len(rows), sum(r["answers"] != r["intended"] for r in rows) / len(rows)
+        p.log(f"  {len(rows)} examples; the teacher split on {unclear:.0%}; labels overruled the writer on {overruled:.0%}")
+        return {"examples": len(rows), "unclear": round(unclear, 3), "overruled": round(overruled, 3)}
 
     def write_and_label(self, name, part, want, only, seen):
         """One part of a set. `seen` holds every text so far; near-copies don't count, and it grows as texts are kept."""
@@ -130,12 +167,13 @@ class Run:
             if not task_file.exists():
                 splits = [{"text": r["text"], "votes": v, "question": k} for r in rows for k, v in r["votes"].items() if len(set(v)) > 1]
                 p.log(f"  the teacher split on {unclear:.0%} of examples; rewriting the rules")
-                write_json(task_file, plan.clarify(self.teacher, task, splits, self.seed("plan") + 900 + 10 * version, p.log))
+                write_json(task_file, (pick if pick.is_pick(task) else plan).clarify(self.teacher, task, splits, self.seed("plan") + 900 + 10 * version, p.log))
             task = read_json(task_file)
             if not rows_file.exists():
                 rows = read_lines(p.path("tuning.v0.jsonl"))
-                votes = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"tuning.votes.v{version}.jsonl"), self.seed("tuning") + 5000, p.log)
-                write_jsonl(rows_file, [{**r, **self.settled(task, v)} for r, v in zip(rows, votes)])
+                votes = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"tuning.votes.v{version}.jsonl"), self.seed("tuning") + 5000, p.log,
+                                           options=[r["options"] for r in rows] if pick.is_pick(task) else None)
+                write_jsonl(rows_file, [{**r, **self.settled(task, v, r.get("options"))} for r, v in zip(rows, votes)])
             rows = read_lines(rows_file)
             unclear = sum(not all(r["clear"].values()) for r in rows) / len(rows)
             tries.append((unclear, version, task, rows))
@@ -147,8 +185,8 @@ class Run:
         return {"unclear": [round(t[0], 3) for t in tries], "used": best[1]}
 
     @staticmethod
-    def settled(task, votes):
-        s = {q["id"]: examples.settle(q, votes[q["id"]]) for q in task["questions"]}
+    def settled(task, votes, options=None):
+        s = {q["id"]: examples.settle(examples.asked(q, options), votes[q["id"]]) for q in task["questions"]}
         return {"votes": votes, "answers": {k: x[0] for k, x in s.items()}, "shares": {k: x[1] for k, x in s.items()}, "clear": {k: x[2] for k, x in s.items()}}
 
     def gpu(self):
@@ -157,7 +195,7 @@ class Run:
 
     def records(self, name, short=False):
         path = self.p.path(f"{name}.short.jsonl" if short else f"{name}.jsonl")
-        rows = [examples.record(self.task, r["text"], r["answers"], r["shares"] if name == "practice" else None) for r in self.rows(name)]
+        rows = [examples.record(self.task, r["text"], r["answers"], r["shares"] if name == "practice" else None, r.get("options")) for r in self.rows(name)]
         if short:
             rows = [examples.shorten(r) for r in rows]
         elif name == "practice" and examples.can_be_short(self.task):   # practise both forms
@@ -236,7 +274,7 @@ class Run:
         order = lines[:]
         random.Random(0).shuffle(order)
         levels = ["ready", "use with review", "not reliable"]
-        card = {"task": {k: task[k] for k in ("title", "sentence", "questions", "rules", "assumptions")}, "model": model, "exam": exam,
+        card = {"task": {k: task[k] for k in ("title", "sentence", "questions", "rules", "assumptions", "option_is", "fewest_options", "most_options") if k in task}, "model": model, "exam": exam,
                 "untrained_exam": {q["id"]: report.measure(only(base, q["id"]), found["untrained"]["cutoffs"][q["id"]]) for q in task["questions"]},
                 "short": short, "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
                 "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "base": self.engine.START,

@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from local_decider import examples, plan, report, store
+from local_decider import cli, examples, pick, plan, report, store
 from local_decider.run import MODES, Run, start
 from tests.fakes import FakeEngine, FakeTeacher
 
@@ -36,12 +36,32 @@ class RunTest(unittest.TestCase):
                 self.assertIn("Matches the teacher", (folder / "scorecard.md").read_text())
                 self.assertEqual(card["exam_size"], 30)
 
+    def test_options_that_come_with_each_input(self):
+        folder = start("pick a reply", name="pick")
+        card = run_once(folder, question="pick")
+        self.assertEqual((card["model"], card["exam_size"], card["short"]), ("trained", 30, None))
+        self.assertTrue(.25 <= card["exam"]["pick"]["most_common"] <= .5)      # 2 to 4 options each
+        self.assertIn("The options come with each input", (folder / "scorecard.md").read_text())
+        rows = store.read_lines(folder / "practice.rows.jsonl")
+        self.assertGreater(len({tuple(sorted(r["options"])) for r in rows}), 15)
+        for a, b in zip(rows[::2], rows[1::2]):       # the same options, with a different one right each time
+            self.assertEqual((a["pair"], sorted(a["options"])), (b["pair"], sorted(b["options"])))
+            self.assertNotEqual(a["intended"], b["intended"])
+        for r, line in zip(rows, store.read_lines(folder / "practice.jsonl")):
+            q = line["questions"]["pick"]
+            self.assertEqual((list(q["criteria"]), q["label"]), (r["options"], r["answers"]["pick"]))
+
     def test_killed_runs_resume_to_the_same_result(self):
-        whole, broken = start("sort", name="whole"), start("sort", name="broken")
-        want = run_once(whole)
+        for kind in ("choice", "pick"):
+            with self.subTest(kind):
+                self.kill_and_resume(kind)
+
+    def kill_and_resume(self, kind):
+        whole, broken = start("sort", name="whole-" + kind), start("sort", name="broken-" + kind)
+        want = run_once(whole, question=kind)
         fork, restarts = multiprocessing.get_context("fork"), 0
         while not (broken / "scorecard.json").exists():
-            child = fork.Process(target=run_once, args=(broken, 6))    # dies on its 7th question to the teacher
+            child = fork.Process(target=run_once, args=(broken, 6), kwargs={"question": kind})    # dies on its 7th question to the teacher
             child.start()
             child.join()
             restarts += 1
@@ -160,6 +180,27 @@ class PartsTest(unittest.TestCase):
         self.assertAlmostEqual(report.fit_cutoff(lines), .5, delta=.03)
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": True}] * 10))      # too few to be sure
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": False}] * 40))
+
+    def test_unusable_pairs_are_dropped(self):
+        good = {"input_1": "a cat", "right_for_1": "x", "input_2": "a dog", "right_for_2": "y", "wrong_for_both": ["z"]}
+        self.assertEqual(pick.pair(good)["options"], ["x", "y", "z"])
+        for bad in ({"right_for_2": "X "}, {"input_2": "A cat"}, {"wrong_for_both": [""]}):
+            self.assertIsNone(pick.pair({**good, **bad}))
+
+    def test_votes_on_changing_options_go_back_to_the_right_text(self):
+        class Teacher:      # always picks the candidate that repeats the input
+            def ask(self, prompt, schema, seed=0, temperature=0):
+                blocks = [b.splitlines() for b in prompt.split("\n\n") if b.startswith("[")]
+                return {b[0][1:].split("]")[0]: next(o.strip()[0] for o in b[1:] if o.endswith(b[0].split("] ")[1])) for b in blocks}
+        task = {"sentence": "s", "input_is": "i", "option_is": "o", "rules": [], "questions": [{"id": "pick", "type": "pick", "instructions": "?", "options": []}]}
+        texts = [f"t{i}" for i in range(8)]
+        self.assertEqual(pick.label(Teacher(), task, texts, [["no", t, "never"] for t in texts], 3, print), texts)
+
+    def test_options_on_standard_input(self):
+        self.assertEqual(cli.with_options('{"text": {"health": 3}, "options": ["eat", "run"]}'), ('{"health": 3}', ["eat", "run"]))
+        for bad in ("hello", '{"text": "x"}', '{"text": "x", "options": ["a", "a"]}'):
+            with self.assertRaises(SystemExit):
+                cli.with_options(bad)
 
     def test_verdict(self):
         m = {"accuracy": .87, "margin": .04, "alone_share": 0, "alone_accuracy": None, "most_common": .37}

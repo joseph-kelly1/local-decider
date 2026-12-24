@@ -3,7 +3,7 @@ import argparse
 import json
 import sys
 
-from . import engine, examples, report
+from . import engine, examples, pick, report
 from .run import MODES, Run, projects_dir, start
 from .store import read_json
 
@@ -49,14 +49,22 @@ def decide(a):
     gpu = next((i for i, free, _ in engine.gpus() if free > 5), None) if not a.cpu else None
     model = engine.Decider(folder / "model" if trained else engine.START, gpu, folder / "engine.log")
     short = gpu is None and (card.get("short") or {}).get("use")
-    settings = card["short"] if short else card
+    settings, changing = card["short"] if short else card, pick.is_pick(task)
+    if changing and a.text is not None and len(set(a.options or [])) < max(2, len(a.options or [])):
+        raise SystemExit('This model picks from at least two different options that you give it: local-decider decide ' + a.name + ' "text" --options "first" "second"')
+    if a.options and not changing:
+        raise SystemExit("This model has its own fixed options, so leave out --options.")
     try:
         for text in [a.text] if a.text is not None else (line.rstrip("\n") for line in sys.stdin):
+            options = a.options
+            if changing and a.text is None and text.strip():
+                text, options = with_options(text)
             if not text.strip():
                 raise SystemExit("There is nothing to decide on: the text is empty.")
-            got = model.ask(examples.shorten(examples.record(task, text)) if short else examples.record(task, text))
+            record = examples.record(task, text, options=options)
+            got = model.ask(examples.shorten(record) if short else record)
             answers = {}
-            for q in task["questions"]:
+            for q in (examples.asked(q, options) for q in task["questions"]):
                 p = report.softmax(report.by_name(q, got["logits"][q["id"]]), settings["temperature"])
                 pick = max(p, key=p.get)
                 cutoff = settings["cutoffs"][q["id"]]
@@ -64,6 +72,20 @@ def decide(a):
             print(json.dumps({"model": a.name, "answers": answers}, ensure_ascii=False), flush=True)
     finally:
         model.close()
+
+
+def with_options(line):
+    """One line of standard input for a model whose options change: {"text": ..., "options": [...]}"""
+    try:
+        got = json.loads(line)
+        text, options = got["text"], [str(o) for o in got["options"]]
+        if not isinstance(text, str):
+            text = json.dumps(text, ensure_ascii=False)
+        if len(options) < 2 or len(set(options)) < len(options):
+            raise ValueError
+    except (ValueError, KeyError, TypeError):
+        raise SystemExit('Each line must look like {"text": "...", "options": ["first", "second"]}, with at least two different options.') from None
+    return text, options
 
 
 def main():
@@ -90,6 +112,7 @@ def main():
     p = sub.add_parser("decide", help="use a finished model on one text, or on one text per line from standard input")
     p.add_argument("name")
     p.add_argument("text", nargs="?")
+    p.add_argument("--options", nargs="+", help="the options to pick from, for a model whose options change with each input")
     p.add_argument("--cpu", action="store_true", help="don't use the GPU")
     p.set_defaults(run=decide)
     p = sub.add_parser("show", help="print a scorecard")

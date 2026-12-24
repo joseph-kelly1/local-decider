@@ -23,6 +23,11 @@ class FakeTeacher:
         if self.die_after is not None and self.calls > self.die_after:
             os._exit(9)     # like kill -9: no clean-up of any kind
         rng = random.Random(hashlib.sha256(f"{prompt}|{seed}".encode()).hexdigest())
+        if "answers" in schema["properties"]:
+            return {"answers": "with_input" if self.question == "pick" else "fixed"}
+        if "areas" in schema["properties"]:
+            return {"title": "t", "input_is": "a text", "written_by": "someone", "option_is": "a reply", "instructions": "Which?", "fewest_options": 4, "most_options": 2,
+                    "areas": [f"area {i}" for i in range(8)], "traps": ["looks right"] * 5, "rules": ["r1", "r2", "r3"], "assumptions": ["a"]}
         if "plan" in schema["properties"]:
             return {"problems": [], "plan": self.task()}
         if "questions" in schema["properties"]:
@@ -44,6 +49,10 @@ class FakeTeacher:
             return [self.fill(schema["items"], rng, prompt, f"x. {about[1]}" if about else "") for _ in range(schema["minItems"])]
         if kind == "integer":
             return rng.randint(5, 30)
+        if "letter of the one best candidate" in prompt:     # the input and its right option end in the same digit
+            text, options = re.search(rf"^\[{key}\] (.*)\n((?:  [A-H]\. .*\n?)+)", prompt, re.M).groups()
+            right = next(o.split(".")[0].strip() for o in options.splitlines() if o.endswith("right_for_" + text[-1]))
+            return rng.choice(schema["enum"]) if rng.random() < self.split else right
         if "enum" in schema:    # labelling: read the answer the text gives away, sometimes disagree
             line = re.search(rf"^\[{key}\] (.*)$", prompt, re.M)
             right = next((n for n in schema["enum"] if line and f"about-{n}" in line[1]), schema["enum"][0])

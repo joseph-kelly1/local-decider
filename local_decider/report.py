@@ -2,7 +2,7 @@
 import math
 from collections import Counter
 
-from .examples import engine_keys, names
+from .examples import asked, engine_keys, names
 
 TARGET = .95        # how often the model should be right when it decides alone
 GRID = [math.exp(math.log(.25) + i * (math.log(16) / 120)) for i in range(121)]
@@ -23,12 +23,13 @@ def judged(task, rows, scores, temperature=1.0):
     """One line per question of every example: what the model said, how sure it was, and the teacher's answer."""
     out = []
     for r, s in zip(rows, scores):
-        for q in task["questions"]:
+        for q in (asked(q, r.get("options")) for q in task["questions"]):
             p = softmax(by_name(q, s[q["id"]]), temperature)
             pick = max(p, key=p.get)
             order = names(q)
             out.append({"q": q["id"], "text": r["text"], "pick": pick, "sure": p[pick], "p": p, "answer": r["answers"][q["id"]], "clear": r["clear"][q["id"]],
-                        "right": pick == r["answers"][q["id"]], "off": abs(order.index(pick) - order.index(r["answers"][q["id"]])) if q["type"] == "scale" else None})
+                        "right": pick == r["answers"][q["id"]], "off": abs(order.index(pick) - order.index(r["answers"][q["id"]])) if q["type"] == "scale" else None,
+                        "guess": 1 / len(order) if q["type"] == "pick" else None})
     return out
 
 
@@ -80,7 +81,9 @@ def measure(lines, cutoff):
     accuracy = share(lines)
     return {"n": len(lines), "accuracy": accuracy, "margin": margin(accuracy, len(lines)), "log_loss": log_loss(lines), "calibration_error": calibration_error(lines),
             "alone_share": len(alone) / len(lines), "alone_accuracy": share(alone), "clear_accuracy": share(clear), "unclear_accuracy": share(unclear), "unclear_share": len(unclear) / len(lines),
-            "within_one_level": sum(o <= 1 for o in off) / len(off) if off else None, "most_common": max(Counter(j["answer"] for j in lines).values()) / len(lines)}
+            "within_one_level": sum(o <= 1 for o in off) / len(off) if off else None, 
+            # what a model that learned nothing would get: the most common answer, or a guess when the options change
+            "most_common": sum(j["guess"] for j in lines) / len(lines) if lines[0].get("guess") else max(Counter(j["answer"] for j in lines).values()) / len(lines)}
 
 
 def verdict(m):
@@ -111,14 +114,18 @@ def scorecard(card):
         out += [f"## {q['instructions']}", "", f"- **Matches the teacher {pct(m['accuracy'])} of the time** (±{100 * m['margin']:.0f}, {m['n']} exam examples)"]
         if m["within_one_level"] is not None:
             out.append(f"- Within one level of the teacher {pct(m['within_one_level'])} of the time")
-        out.append(f"- Before training: {pct(base['accuracy'])}. Always giving the most common answer: {pct(m['most_common'])}")
+        out.append(f"- Before training: {pct(base['accuracy'])}. {'Guessing' if q['type'] == 'pick' else 'Always giving the most common answer'}: {pct(m['most_common'])}")
         if card["cutoffs"][q["id"]] is None:
             out.append("- It is never sure enough to decide alone")
         else:
             out.append(f"- Confident on {pct(m['alone_share'])} of examples; matches the teacher on {pct(m['alone_accuracy'])} of those")
         if card.get("short") and card["short"]["use"]:
             out.append(f"- Without a GPU it reads option names only, which is faster: matches the teacher {pct(card['short']['exam'][q['id']]['accuracy'])} of the time")
-        out += [f"- The teacher disagreed with itself on {pct(m['unclear_share'])} of the exam", "", "| Answer | What it means |", "|---|---|"]
+        out += [f"- The teacher disagreed with itself on {pct(m['unclear_share'])} of the exam", ""]
+        if q["type"] == "pick":
+            out += [f"The options come with each input. Each one is {t['option_is']}. It practised with {t['fewest_options']} to {t['most_options']} at a time.", ""]
+            continue
+        out += ["| Answer | What it means |", "|---|---|"]
         out += [f"| {o['name']} | {o['meaning']} |" for o in q["options"]] + [""]
     out += ["## What I assumed", ""] + [f"- {a}" for a in t["assumptions"]] + ["", "## Rules for close calls", ""] + [f"- {r}" for r in t["rules"]]
     for title, rows in (("Examples it got right", card["right"]), ("Examples it got wrong", card["wrong"])):
