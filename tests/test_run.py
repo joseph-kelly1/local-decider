@@ -70,6 +70,12 @@ class RunTest(unittest.TestCase):
         run_once(folder, split=.6)
         self.assertGreater(len(store.read_json(folder / "run.json")["done"]["clarify"]["unclear"]), 1)
 
+    def test_two_questions(self):
+        folder = start("sort and say if sure", name="two")
+        card = run_once(folder, question="two")
+        self.assertEqual(set(card["exam"]), {"main_one", "sure"})
+        self.assertEqual((folder / "scorecard.md").read_text().count("Matches the teacher"), 2)
+
     def test_many_options_get_a_short_form(self):
         folder = start("sort", name="many")
         card = run_once(folder, question="many")
@@ -116,6 +122,12 @@ class PartsTest(unittest.TestCase):
         self.assertEqual(len(t["questions"][0]["options"]), 3)
         t = plan.tidy(self.task("choice", "billing", "returns", "other"), "Sort into billing, returns or other")
         self.assertEqual(len(t["questions"][0]["options"]), 3)
+
+    def test_impossible_rules_are_dropped(self):
+        t = self.task("choice", "music", "news")
+        t["rules"] = ["If a command fits multiple categories, assign all that apply.", "If it fits no category, assign it to other.", "If no category fits, use 'other'.",
+                      "Assign both labels when unsure.", "If it is about another song, choose music.", "If it mentions other people, choose news."]
+        self.assertEqual(plan.tidy(t, "music or news")["rules"], ["If it is about another song, choose music.", "If it mentions other people, choose news."])
 
     def test_review_cannot_turn_a_scale_into_options(self):
         t = plan.tidy(self.task("choice", "low", "mid", "high"), "Rate it", self.task("scale", "a", "b", "c"))

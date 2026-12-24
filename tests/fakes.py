@@ -30,9 +30,10 @@ class FakeTeacher:
         return self.fill(schema, rng, prompt)
 
     def task(self):
-        names = {"choice": ["red", "green", "blue"], "many": ["red", "green", "blue", "pink", "grey", "teal", "gold"], "yes_no": ["yes", "no"], "scale": ["low", "middle", "high"]}[self.question]
+        names = {"choice": ["red", "green", "blue"], "many": ["red", "green", "blue", "pink", "grey", "teal", "gold"], "two": ["red", "green", "blue"], "yes_no": ["yes", "no"], "scale": ["low", "middle", "high"]}[self.question]
         return {"title": "t", "input_is": "a text", "written_by": "someone", "rules": ["r1", "r2", "r3"], "assumptions": ["a"],
-                "questions": [{"id": "Main One", "type": "choice" if self.question == "many" else self.question, "instructions": "Which?", "options_named_in_sentence": True, "options": [{"name": n, "meaning": f"about {n}"} for n in names]}]}
+                "questions": [{"id": "Main One", "type": "choice" if self.question in ("many", "two") else self.question, "instructions": "Which?", "options_named_in_sentence": True, "options": [{"name": n, "meaning": f"about {n}"} for n in names]}]
+                + ([{"id": "sure", "type": "yes_no", "instructions": "Sure?", "options_named_in_sentence": False, "options": [{"name": n, "meaning": n} for n in ("yes", "no")]}] if self.question == "two" else [])}
 
     def fill(self, schema, rng, prompt, key=""):
         kind = schema["type"]
@@ -45,7 +46,7 @@ class FakeTeacher:
             return rng.randint(5, 30)
         if "enum" in schema:    # labelling: read the answer the text gives away, sometimes disagree
             line = re.search(rf"^\[{key}\] (.*)$", prompt, re.M)
-            right = next(n for n in schema["enum"] if line and f"about-{n}" in line[1])
+            right = next((n for n in schema["enum"] if line and f"about-{n}" in line[1]), schema["enum"][0])
             return rng.choice(schema["enum"]) if rng.random() < self.split else right
         answer = key.split(". ", 1)[-1]
         return " ".join(rng.choices(WORDS, k=8)) + f" about-{answer}"

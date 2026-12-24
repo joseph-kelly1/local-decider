@@ -23,14 +23,14 @@ TASK = obj(title=TEXT, input_is=TEXT, written_by=TEXT, questions=listing(QUESTIO
 
 GUIDE = """How to fill it in:
 - input_is: what one input is, in a few words, such as "an email sent to a shop's support address". written_by: who or what produces it.
-- questions: use ONE question unless the sentence clearly asks for separate decisions. Never more than three.
+- questions: use ONE question unless the sentence clearly asks for separate decisions, such as a topic and also whether the writer is upset. Then give each decision its own question; never combine two decisions into options like "billing, upset". Never more than three.
 - type: "yes_no" for a yes/no decision, "choice" to pick one of several options, "scale" for an ordered rating.
 - instructions: the question itself, short and direct, such as "Which team should handle this message?"
 - options for "yes_no": exactly two, named "yes" and "no".
 - options for "scale": 3 to 5 levels, ordered from lowest to highest.
 - options for "choice": if the sentence names the options, use exactly those, with the same names, and add none. If it doesn't, choose the fewest options that cover nearly every likely input without overlapping, and make the last one "other" if some inputs would fit none.
 - option names: 1 to 3 plain words. meaning: one sentence of at most 25 words saying what belongs there.
-- rules: how to decide inputs that seem to fit two options or are unclear. Each rule names the answer to give. "other" is for inputs that fit no option, not for unclear ones. Follow the ordinary meaning of the option names, the way most people would sort things by hand: never invent an exception that would surprise the person who wrote the sentence.
+- rules: how to decide inputs that seem to fit two options or are unclear. Every input gets exactly one answer to each question, so each rule names the one answer to give. "other" is for inputs that fit no option, not for unclear ones. Follow the ordinary meaning of the option names, the way most people would sort things by hand: never invent an exception that would surprise the person who wrote the sentence.
 - assumptions: what you had to guess about what the person wants."""
 
 
@@ -87,9 +87,10 @@ def tidy(task, sentence, first=None):
                 q["type"], q["options"] = "scale", named
             elif len(named) >= 2 and all(in_sentence(o["name"], sentence) for o in named) and not any(in_sentence(n, sentence) for n in extra):
                 q["options"] = named
-    # rules that send inputs to an option that doesn't exist
+    # rules that send inputs to an option that doesn't exist, or give one input several answers
     gone = CATCH_ALL - {o["name"].lower() for q in task["questions"] for o in q["options"]}
-    sends = re.compile(rf"\b(choose|pick|answer|use|as|select)\W+({'|'.join(map(re.escape, sorted(gone)))})\b")
+    sends = re.compile(rf"\b(choose|pick|answer|use|as|select|assign|label|mark|classify|sort|put)\W+((it|them|this|that|the|to|as|in|into|under|input|message)\W+)*({'|'.join(map(re.escape, sorted(gone)))})\b"
+                       r"|\ball (that|which) (apply|match|fit)|\b(assign|choose|pick|select|give|use) (all|both|multiple|several|every)\b")
     task["rules"] = [r for r in task["rules"] if not sends.search(r.lower())]
     return check_task(task)
 
@@ -113,7 +114,7 @@ Another person turned it into this plan:
 {json.dumps(task, indent=1, ensure_ascii=False)}
 
 Check the plan against the sentence. Look for: options the sentence names that are missing, renamed or added to; questions nobody asked for; options that overlap; inputs that fit nowhere; rules that contradict the sentence, each other or the ordinary meaning of an option's name; meanings that are vague.
-The JSON layout itself is fixed, so don't comment on it. List only problems that would lead to wrong decisions (an empty list is fine). Then return the whole plan with the problems fixed and everything else unchanged.
+The layout is fixed: every plan has meanings, rules and assumptions, and every question gets exactly one answer. Those are never problems. List only problems that would lead to wrong decisions (an empty list is fine). Then return the whole plan with the problems fixed and everything else unchanged.
 
 {GUIDE}"""
 
@@ -198,7 +199,7 @@ Rules:
 Different people following them gave different answers to these inputs:
 {examples}
 
-Rewrite the rules so that everyone would give the same answer to inputs like these. Keep them general: describe kinds of input, not these exact ones. Each rule names the answer to give. Stay true to the task."""
+Rewrite the rules so that everyone would give the same answer to inputs like these. Keep them general: describe kinds of input, not these exact ones. Every input gets exactly one answer to each question, chosen only from the answers listed above, so each rule names the one answer to give. Stay true to the task."""
     rules = ask_checked(teacher, prompt, obj(rules=listing(TEXT, 3, 10)), lambda a: a["rules"], seed, 0.3, log)
     new = {**task, "rules": rules, "questions": [dict(q) for q in task["questions"]]}
     for i, q in enumerate(new["questions"]):
