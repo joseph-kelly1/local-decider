@@ -16,6 +16,8 @@ MAX_INPUT = 1024     # tokens; also the longest training example
 
 
 def predictor(run, device, raw=False):
+    if device == "cpu":
+        sys.modules["fla"] = None    # the speed-up package only works on a GPU; without it the plain PyTorch version is used
     from kev.checkpoint import LoadOptions
     from kev.predictors import LocalPredictor
     context = {"max_state": MAX_INPUT, "max_branch": MAX_INPUT + 4096, "max_packed": MAX_INPUT + 12288}   # longer inputs are an error, never cut
@@ -59,7 +61,10 @@ def main():
         print(json.dumps({"ready": True}), flush=True)
         for line in sys.stdin:
             try:
-                r = p(json.loads(line))
+                record = json.loads(line)
+                for q in record["questions"].values():
+                    q.setdefault("src", "local-decider")
+                r = p(record)
                 answer = {"logits": r["logits"], "ms": round(r["latency_ms"], 1)}
             except Exception as error:   # a bad input must not end the session
                 answer = {"error": f"{type(error).__name__}: {error}"}

@@ -112,6 +112,8 @@ def _die_with_parent():
 def _environment(gpu):
     python = engine_python()
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "" if gpu is None else str(gpu)}
+    if gpu is None:    # more threads than this slow each other down, and other programs need cores too
+        env.setdefault("OMP_NUM_THREADS", str(max(1, min(8, (os.cpu_count() or 2) // 2))))
     if python.with_name("gcc").exists():
         env.update(CC=str(python.with_name("gcc")), PATH=f"{python.parent}{os.pathsep}{env.get('PATH', '')}")
     return env
@@ -177,7 +179,7 @@ class Decider:
     def __init__(self, run, gpu, logfile):
         self.err = open(logfile, "a", encoding="utf-8")
         self.process = subprocess.Popen([str(engine_python()), WORKER, "decide", str(run), "cpu" if gpu is None else "cuda"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=self.err, text=True, env=_environment(gpu), preexec_fn=_die_with_parent if os.name == "posix" else None)
+                                        stderr=self.err, text=True, env={**_environment(gpu), "HF_HUB_OFFLINE": "1"}, preexec_fn=_die_with_parent if os.name == "posix" else None)
         self._read(logfile)
 
     def _read(self, logfile=""):
