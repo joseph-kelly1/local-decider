@@ -14,6 +14,7 @@ MODES = {   # examples per set, and how fast to learn from them
 GOOD_ENOUGH = .95      # an untrained model that already matches the teacher this often isn't trained
 TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
 REWRITES = 2
+TOP_UPS = 2            # extra rounds for answers that came out short
 
 
 class Run:
@@ -74,33 +75,47 @@ class Run:
         examples.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), per_option, self.seed("plan") + 500, self.p.log)
 
     def make(self, name):
-        """Write and label one set until it is full. Near-copies of the other sets don't count."""
-        task, want, p = self.task, self.settings[name], self.p
-        situations = read_lines(p.path("situations.jsonl"))
+        """Write and label one set. The labels often overrule the writer, which leaves some answers short, so top those up."""
+        task, want, question = self.task, self.settings[name], self.task["questions"][0]
         seen = [examples.tokens(r["text"]) for other in examples.SETS if other != name for r in self.rows(other)]
-        raw, votes = p.path(f"{name}.written.jsonl"), p.path(f"{name}.votes.jsonl")
+        rows = self.write_and_label(name, 0, want, None, seen)
+        overruled = sum(r["answers"] != r["intended"] for r in rows) / len(rows)
+        for extra in range(1, TOP_UPS + 1):
+            short = examples.shortfall(rows, question, want)
+            if not short:
+                break
+            meant = {n: [r for r in rows if r["intended"][question["id"]] == n] for n in short}
+            works = {n: max(.25, sum(r["answers"][question["id"]] == n for r in m) / len(m)) if m else .5 for n, m in meant.items()}
+            need = max(short[n] / works[n] for n in short) * len(short)
+            self.p.log(f"  topping up: {', '.join(short)}")
+            rows += self.write_and_label(name, extra, round(min(need, want)), list(short), seen)
+        rows = examples.balance(rows, question, want)
+        write_jsonl(self.p.path(f"{name}.rows.jsonl"), rows)
+        unclear = sum(not all(r["clear"].values()) for r in rows) / len(rows)
+        counts = {n: sum(r["answers"][question["id"]] == n for r in rows) for n in examples.names(question)}
+        self.p.log(f"  {len(rows)} examples; the teacher split on {unclear:.0%}; labels overruled the writer on {overruled:.0%}")
+        return {"examples": len(rows), "unclear": round(unclear, 3), "overruled": round(overruled, 3), "answers": counts}
+
+    def write_and_label(self, name, part, want, only, seen):
+        """One part of a set. `seen` holds every text so far; near-copies don't count, and it grows as texts are kept."""
+        p, task, seed = self.p, self.task, self.seed(name) + 1000 * part
+        situations = read_lines(p.path("situations.jsonl"))
+        raw, votes = p.path(f"{name}.written{part}.jsonl"), p.path(f"{name}.votes{part}.jsonl")
         written = [(b["specs"][i], t) for b in read_lines(raw) for i, t in enumerate(b["texts"])]
         kept = examples.keep_new([{"text": t, "spec": s} for s, t in written], seen)
         for batch in range(len(written) // examples.WRITE_BATCH, 3 * want // examples.WRITE_BATCH + 5):
             if len(kept) >= want:
                 break
-            specs = examples.specs(task, situations, name, batch, self.seed(name))
-            texts = examples.write_batch(self.teacher, task, specs, self.seed(name) + batch, p.log)
+            specs = examples.specs(task, situations, name, batch, seed, only)
+            texts = examples.write_batch(self.teacher, task, specs, seed + batch, p.log)
             examples.append_line(raw, {"specs": specs, "texts": texts})
             kept += examples.keep_new([{"text": t, "spec": s} for s, t in zip(specs, texts)], seen)
             if (batch + 1) % 10 == 0:
                 p.log(f"  written {len(kept)}/{want}")
-        kept = kept[:want]
         if len(kept) < want:
             p.log(f"  the teacher ran out of new ideas: {len(kept)} of {want}")
-        labels = examples.label_all(self.teacher, task, [r["text"] for r in kept], votes, self.seed(name) + 5000, p.log)
-        rows = [{"text": r["text"], **self.settled(task, v), "intended": r["spec"]["answers"], "kind": r["spec"]["kind"], "messy": bool(r["spec"]["messy"])}
-                for r, v in zip(kept, labels)]
-        write_jsonl(p.path(f"{name}.rows.jsonl"), rows)
-        unclear = sum(not all(r["clear"].values()) for r in rows) / len(rows)
-        overruled = sum(r["answers"] != r["intended"] for r in rows) / len(rows)
-        p.log(f"  {len(rows)} examples; the teacher split on {unclear:.0%}; labels overruled the writer on {overruled:.0%}")
-        return {"examples": len(rows), "unclear": round(unclear, 3), "overruled": round(overruled, 3)}
+        labels = examples.label_all(self.teacher, task, [r["text"] for r in kept], votes, seed + 500, p.log)
+        return [{"text": r["text"], **self.settled(task, v), "intended": r["spec"]["answers"], "kind": r["spec"]["kind"], "messy": bool(r["spec"]["messy"])} for r, v in zip(kept, labels)]
 
     def clarify(self):
         """If the teacher often disagrees with itself, its rules are unclear. Rewrite them and keep the version it follows
@@ -118,7 +133,7 @@ class Run:
             task = read_json(task_file)
             if not rows_file.exists():
                 rows = read_lines(p.path("tuning.v0.jsonl"))
-                votes = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"tuning.votes{version}.jsonl"), self.seed("tuning") + 5000, p.log)
+                votes = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"tuning.votes.v{version}.jsonl"), self.seed("tuning") + 5000, p.log)
                 write_jsonl(rows_file, [{**r, **self.settled(task, v)} for r, v in zip(rows, votes)])
             rows = read_lines(rows_file)
             unclear = sum(not all(r["clear"].values()) for r in rows) / len(rows)

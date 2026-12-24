@@ -126,9 +126,19 @@ class PartsTest(unittest.TestCase):
 
     def test_sets_get_different_situations(self):
         rows = [{"option": "a", "part": 0, "plain": [f"p{i}" for i in range(12)], "tricky": [f"t{i}" for i in range(8)]}]
-        parts = [set(examples.share_situations(rows, s, k, "a")) for s in examples.SETS for k in ("plain", "tricky")]
+        parts = [set(examples.share_situations(rows, s, "a")) for s in examples.SETS]
+        self.assertEqual(len(set().union(*parts)), sum(map(len, parts)))
         self.assertEqual(sum(map(len, parts)), 20)
-        self.assertEqual(len(set().union(*parts)), 20)
+        for part in parts:
+            self.assertEqual({kind for kind, _ in part}, {"plain", "tricky"})
+
+    def test_balance(self):
+        q = self.task("yes_no", "yes", "no")["questions"][0]
+        rows = [{"n": i, "answers": {"q": "yes" if i % 5 == 0 else "no"}} for i in range(100)]
+        self.assertEqual(examples.shortfall(rows, q, 100), {"yes": 30})
+        kept = examples.balance(rows, q, 40)
+        self.assertEqual((len(kept), sum(r["answers"]["q"] == "yes" for r in kept)), (40, 20))
+        self.assertEqual(len(examples.balance(rows, q, 60)), 60)
 
     def test_modes(self):
         self.assertLess(MODES["quick"]["practice"], MODES["full"]["practice"])

@@ -39,7 +39,8 @@ class FakeTeacher:
         if kind == "object":
             return {k: self.fill(v, rng, prompt, k) for k, v in schema["properties"].items()}
         if kind == "array":
-            return [self.fill(schema["items"], rng, prompt) for _ in range(schema["minItems"])]
+            about = re.search(r'whose correct answer is "(.+?)"', prompt)    # ideas for one answer
+            return [self.fill(schema["items"], rng, prompt, f"x. {about[1]}" if about else "") for _ in range(schema["minItems"])]
         if kind == "integer":
             return rng.randint(5, 30)
         if "enum" in schema:    # labelling: read the answer the text gives away, sometimes disagree

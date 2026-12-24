@@ -24,7 +24,8 @@ def names(question):
 
 def write_situations(teacher, task, path, per_option, seed, log):
     """For every option of the first question, a list of different situations. Each set gets its own, so the exam
-    never repeats a situation the model practised on."""
+    never repeats a situation the model practised on. Ideas that a blind check gives another answer are dropped:
+    "tricky" ones often really belong to the other answer."""
     question = task["questions"][0]
     have = {(r["option"], r["part"]) for r in read_lines(path)}
     parts = -(-per_option // 20)
@@ -51,35 +52,44 @@ List short descriptions (5 to 15 words each) of what such an input could be abou
             schema = obj(plain=listing(TEXT, 12, 12), tricky=listing(TEXT, 8, 8))
             key = seed + 97 * part + sum(map(ord, option["name"]))
             answer = ask_checked(teacher, prompt, schema, lambda a: a, key, 0.9, log)
-            append_line(path, {"option": option["name"], "part": part, "plain": answer["plain"], "tricky": answer["tricky"]})
+            ideas = [(kind, s) for kind in ("plain", "tricky") for s in answer[kind]]
+            found = label(teacher, task, question, [s for _, s in ideas], key + 1, log)
+            good = {kind: [s for (k, s), a in zip(ideas, found) if k == kind and a == option["name"]] for kind in ("plain", "tricky")}
+            append_line(path, {"option": option["name"], "part": part, **good, "dropped": len(ideas) - len(good["plain"]) - len(good["tricky"])})
 
 
-def share_situations(rows, name, kind, option, seed=0):
-    """The situations of one option that belong to one set: 25% exam, 15% tuning, the rest practice."""
-    pool = [s for r in rows if r["option"] == option for s in r[kind]]
-    random.Random(f"{seed}/{option}/{kind}").shuffle(pool)
-    a = max(1, round(len(pool) * .25))
-    b = a + max(1, round(len(pool) * .15))
-    return {"exam": pool[:a], "tuning": pool[a:b], "practice": pool[b:]}[name]
+def share_situations(rows, name, option):
+    """One option's (kind, situation) pairs that belong to one set: about 25% exam, 15% tuning, the rest practice."""
+    pool = [(kind, s) for kind in ("plain", "tricky") for r in rows if r["option"] == option for s in r[kind]]
+    if len(pool) < 3:     # nothing usable to share out: let the teacher choose
+        return [("plain", "anything that fits this answer")]
+    # dealt out in turn, so every set gets both kinds
+    turns = ["exam", "practice", "tuning", "practice", "practice", "exam", "practice", "practice"]
+    return [x for i, x in enumerate(pool) if turns[i % len(turns)] == name]
+
+
+def pick_situation(rng, pool, tricky):
+    wanted = [x for x in pool if x[0] == ("tricky" if tricky else "plain")]
+    return rng.choice(wanted or pool)
 
 
 # --- writing --------------------------------------------------------------------------------------------------------
 
-def specs(task, situations, name, batch, seed):
+def specs(task, situations, name, batch, seed, only=None):
     """What each message of one batch should be. Depends only on its arguments, so a resumed run writes the same batch."""
     rng = random.Random(f"{seed}/{name}/{batch}")
     v, mix, question = task["variety"], MIX[name], task["questions"][0]
-    order = names(question)
+    order = only or names(question)
     start = batch * WRITE_BATCH
     out = []
     for i in range(start, start + WRITE_BATCH):
         cycle = order[:]
         random.Random(f"{seed}/{name}/order/{i // len(order)}").shuffle(cycle)
         option = cycle[i % len(order)]
-        kind = "tricky" if rng.random() < mix["tricky"] else "plain"
+        kind, situation = pick_situation(rng, share_situations(situations, name, option), rng.random() < mix["tricky"])
         answers = {question["id"]: option, **{q["id"]: rng.choice(names(q)) for q in task["questions"][1:]}}
         low, high = rng.choice([(v["short_words"], v["usual_words"]), (v["short_words"], v["usual_words"]), (v["usual_words"], v["usual_words"]), (v["usual_words"], v["long_words"])])
-        out.append({"answers": answers, "kind": kind, "situation": rng.choice(share_situations(situations, name, kind, option, seed)),
+        out.append({"answers": answers, "kind": kind, "situation": situation,
                     "form": rng.choice(v["forms"]), "words": round(low * (high / max(1, low)) ** rng.random()),
                     "messy": rng.choice(v["imperfections"]) if rng.random() < mix["messy"] else None,
                     "detail": rng.choice(v["details"]) if rng.random() < .5 else None})
@@ -223,6 +233,19 @@ def keep_new(rows, seen):
             seen.append(words)
             kept.append(r)
     return kept
+
+
+def balance(rows, question, want):
+    """At most `want` rows, with the answers as even as the rows allow."""
+    piles = {n: [r for r in rows if r["answers"][question["id"]] == n] for n in names(question)}
+    keep = {id(r) for i, r in sorted(((i, r) for pile in piles.values() for i, r in enumerate(pile)), key=lambda x: x[0])[:want]}
+    return [r for r in rows if id(r) in keep]
+
+
+def shortfall(rows, question, want):
+    """{answer: how many more it needs} for answers with well under their fair share."""
+    fair, counts = want / len(question["options"]), Counter(r["answers"][question["id"]] for r in rows)
+    return {n: round(fair - counts[n]) for n in names(question) if counts[n] < .85 * fair}
 
 
 def record(task, text, answers=None, shares=None):
