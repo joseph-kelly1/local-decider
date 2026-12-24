@@ -139,7 +139,7 @@ class PartsTest(unittest.TestCase):
         self.assertEqual([q["id"] for q in task["questions"]], ["topic", "angry"])
         first = {"questions": [question("angry topic"), question("angry")]}
         task = plan.put_back_lost(Teacher(), "s", first, {"questions": [question("merged")]}, 0, print)
-        self.assertEqual([q["id"] for q in task["questions"]], ["angry topic", "angry"])
+        self.assertEqual([q["id"] for q in task["questions"]], ["angry_topic", "angry"])
 
     def test_review_cannot_turn_a_scale_into_options(self):
         t = plan.tidy(self.task("choice", "low", "mid", "high"), "Rate it", self.task("scale", "a", "b", "c"))
