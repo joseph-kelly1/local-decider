@@ -203,7 +203,7 @@ Rewrite the rules so that everyone would give the same answer to inputs like the
     new = {**task, "rules": rules, "questions": [dict(q) for q in task["questions"]]}
     for i, q in enumerate(new["questions"]):
         q["options"] = describe(teacher, task["sentence"], new, q, seed + 1 + i, log)
-    return new
+    return tidy(new, task["sentence"])
 
 
 def questions_text(task):
