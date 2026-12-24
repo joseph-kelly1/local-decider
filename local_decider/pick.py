@@ -13,6 +13,7 @@ LABEL_BATCH = 8
 MOST = 8                # options per input
 LETTERS = "ABCDEFGH"
 USUAL, LONG = 60, 120   # words per input
+OPTION_CHARS = 160      # a longer option is nearly always the teacher rambling
 
 
 def is_pick(task):
@@ -156,9 +157,12 @@ def write_batch(teacher, task, batch_specs, seed, log):
     wrong once, the model can't learn to spot the right one without reading the input."""
     lines, fields = [], {}
     for i, s in enumerate(batch_specs, 1):
-        lines.append(f"case {i} | about: {s['situation']} | {s['options']} candidates | wrong candidates include: {s['trap']} | form: {s['form']} | each input about {s['words']} words"
+        lines.append(f"case {i} | about: {s['situation']} | {max(3, s['options'])} candidates | wrong candidates include: {s['trap']} | form: {s['form']} | each input about {s['words']} words"
                      + (f" | mention: {s['detail']}" if s["detail"] else "") + (f" | messy: {s['messy']}" if s["messy"] else ""))
-        fields[f"case {i}"] = obj(input_1=TEXT, right_for_1=TEXT, input_2=TEXT, right_for_2=TEXT, **({"wrong_for_both": listing(TEXT, s["options"] - 2, s["options"] - 2)} if s["options"] > 2 else {}))
+        # without limits the teacher sometimes writes one endless sentence until its context is full
+        text, option = {**TEXT, "maxLength": input_chars(s)}, {**TEXT, "maxLength": OPTION_CHARS}
+        fields[f"case {i}"] = obj(input_1=text, right_for_1=option, input_2=text, right_for_2=option,
+                                  wrong_for_both=listing(option, max(1, s["options"] - 2), max(1, s["options"] - 2)))     # always asked for; pair() leaves it out of a list of two
     prompt = f"""Write realistic test data for a model that makes this decision:
 Task: "{task['sentence']}"
 One input is: {task['input_is']}, written by {task['written_by']}.
@@ -168,29 +172,36 @@ Rules:
 {chr(10).join('- ' + r for r in task['rules'])}
 
 Each case below is one list of candidates used with two different inputs:
-- input_1 and input_2: two versions of the situation that differ in the facts that matter, so that a different candidate is right for each. Each is complete on its own and reads like the real thing. Never mention the other version, the candidates or which one is right.
-- right_for_1: the best candidate for input_1, and clearly not the best for input_2.
-- right_for_2: the best candidate for input_2, and clearly not the best for input_1.
-- wrong_for_both: believable candidates that are not the best for either input.
-All candidates of a case are alike in length, detail and tone, so nobody could guess the right one without reading the input. Candidates never explain why they are right or wrong.
+- input_1: complete on its own, with every part of {task['input_is']}, and like the real thing. Never mention the candidates or which one is right.
+- right_for_1: the best candidate for input_1.
+- input_2: a second version in which the deciding fact is the opposite or something else happened, so that right_for_1 is now wrong. Also complete on its own. Don't mention the first version.
+- right_for_2: the best candidate for input_2. It would be wrong for input_1, and it says something different from right_for_1, never the same thing in other words.
+- wrong_for_both: believable candidates that are wrong for both inputs.
+Candidates are at most 15 words. All candidates of a case are alike in length, detail and tone, so nobody could guess the right one without reading the input. Candidates never explain why they are right or wrong.
 
-{chr(10).join(lines)}"""
+{chr(10).join(lines)}
+
+Every input must contain all of this: {task['input_is']}."""
 
     def check(answer):
-        out = [pair(answer[k]) for k in fields]
-        if not any(out):
-            raise ValueError("no usable pair")
-        return out
+        return [pair(answer[k], s["options"], input_chars(s)) for k, s in zip(fields, batch_specs)]
 
-    return ask_checked(teacher, prompt, {"type": "object", "properties": fields, "required": list(fields)}, check, seed, 1.0, log)
+    return ask_checked(teacher, prompt, {"type": "object", "properties": fields, "required": list(fields)}, check, seed, 1.0, log, tries=2, otherwise=[None] * len(batch_specs))
 
 
-def pair(a):
-    """The teacher's answer for one case, or None if it can't be used."""
+def input_chars(spec):
+    return 200 + 15 * spec["words"]
+
+
+FIELDS = ("input_1", "input_2", "right_for", "wrong_for")
+
+
+def pair(a, count, most=10_000):
+    """The teacher's answer for one case, or None if it can't be used. A text that reached its limit was cut off."""
     clean = lambda s: " ".join(s.split())
     inputs, right = [a["input_1"].strip(), a["input_2"].strip()], [clean(a["right_for_1"]), clean(a["right_for_2"])]
-    options = right + [clean(o) for o in a.get("wrong_for_both", [])]
-    if any(len(t) < 2 for t in inputs) or clean(inputs[0]).lower() == clean(inputs[1]).lower() or not all(options) or len({o.lower() for o in options}) < len(options):
+    options = (right + [clean(o) for o in a["wrong_for_both"]])[:count]
+    if any(not 2 <= len(t) < most - 1 for t in inputs) or max(map(len, options)) >= OPTION_CHARS - 1 or clean(inputs[0]).lower() == clean(inputs[1]).lower() or not all(options) or any(f in t for f in FIELDS for t in inputs + options) or len({o.lower() for o in options}) < len(options):
         return None
     return {"inputs": inputs, "right": right, "options": options}
 

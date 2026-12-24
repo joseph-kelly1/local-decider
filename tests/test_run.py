@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from local_decider import cli, examples, pick, plan, report, store
+from local_decider import cli, examples, pick, plan, report, store, teacher
 from local_decider.run import MODES, Run, start
 from tests.fakes import FakeEngine, FakeTeacher
 
@@ -183,9 +183,20 @@ class PartsTest(unittest.TestCase):
 
     def test_unusable_pairs_are_dropped(self):
         good = {"input_1": "a cat", "right_for_1": "x", "input_2": "a dog", "right_for_2": "y", "wrong_for_both": ["z"]}
-        self.assertEqual(pick.pair(good)["options"], ["x", "y", "z"])
-        for bad in ({"right_for_2": "X "}, {"input_2": "A cat"}, {"wrong_for_both": [""]}):
-            self.assertIsNone(pick.pair({**good, **bad}))
+        self.assertEqual(pick.pair(good, 3)["options"], ["x", "y", "z"])
+        self.assertEqual(pick.pair(good, 2)["options"], ["x", "y"])
+        for bad in ({"right_for_2": "X "}, {"input_2": "A cat"}, {"wrong_for_both": [""]}, {"wrong_for_both": ["on and " * 40]}, {"right_for_1": 'x wrong_for_both: ["z"]'}):
+            self.assertIsNone(pick.pair({**good, **bad}, 3))
+        self.assertIsNone(pick.pair({**good, "input_1": "a cat " * 20}, 3, most=100))
+
+    def test_a_bad_batch_is_skipped_but_a_missing_teacher_is_not(self):
+        def ask(error):
+            def fail(*a):
+                raise error
+            return teacher.ask_checked(mock.Mock(ask=fail), "p", {}, lambda a: a, 0, 0, lambda m: None, tries=2, otherwise=[None])
+        self.assertEqual(ask(teacher.TeacherError("cut off")), [None])
+        with self.assertRaises(SystemExit):
+            ask(teacher.Unreachable("gone"))
 
     def test_votes_on_changing_options_go_back_to_the_right_text(self):
         class Teacher:      # always picks the candidate that repeats the input

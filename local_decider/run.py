@@ -126,6 +126,10 @@ class Run:
             kept += pick.keep_new(usable(line), seen)
             if (batch + 1) % 10 == 0:
                 p.log(f"  written {2 * len(kept)}/{want}")
+        if len(kept) < pairs / 2:
+            raise SystemExit(f"The teacher wrote only {2 * len(kept)} of {want} usable examples. A clearer sentence or a stronger teacher may help.")
+        if len(kept) < pairs:
+            p.log(f"  the teacher ran out of new ideas: {2 * len(kept)} of {want}")
         rows = pick.rows_of(kept, seed)[:want]
         labels = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"{name}.votes0.jsonl"), seed + 500, p.log, options=[r["options"] for r in rows])
         rows = [{**r, **self.settled(task, v, r["options"])} for r, v in zip(rows, labels)]

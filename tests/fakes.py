@@ -51,13 +51,13 @@ class FakeTeacher:
             return rng.randint(5, 30)
         if "letter of the one best candidate" in prompt:     # the input and its right option end in the same digit
             text, options = re.search(rf"^\[{key}\] (.*)\n((?:  [A-H]\. .*\n?)+)", prompt, re.M).groups()
-            right = next(o.split(".")[0].strip() for o in options.splitlines() if o.endswith("right_for_" + text[-1]))
+            right = next(o.split(".")[0].strip() for o in options.splitlines() if o.endswith("right for " + text[-1]))
             return rng.choice(schema["enum"]) if rng.random() < self.split else right
         if "enum" in schema:    # labelling: read the answer the text gives away, sometimes disagree
             line = re.search(rf"^\[{key}\] (.*)$", prompt, re.M)
             right = next((n for n in schema["enum"] if line and f"about-{n}" in line[1]), schema["enum"][0])
             return rng.choice(schema["enum"]) if rng.random() < self.split else right
-        answer = key.split(". ", 1)[-1]
+        answer = key.split(". ", 1)[-1].replace("_", " ")
         return " ".join(rng.choices(WORDS, k=8)) + f" about-{answer}"
 
 

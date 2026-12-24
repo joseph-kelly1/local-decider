@@ -15,6 +15,10 @@ class TeacherError(RuntimeError):
     pass
 
 
+class Unreachable(TeacherError):
+    """No answer at all, as opposed to a bad one."""
+
+
 def _call(url, path, body=None, timeout=900):
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(url + path, data=data, headers={"Content-Type": "application/json"})
@@ -24,7 +28,7 @@ def _call(url, path, body=None, timeout=900):
     except urllib.error.HTTPError as error:
         raise TeacherError(f"Ollama answered {error.code}: {error.read()[:300].decode(errors='replace')}") from None
     except (OSError, ValueError) as error:
-        raise TeacherError(f"Ollama request failed: {error!r}") from None
+        raise Unreachable(f"Ollama request failed: {error!r}") from None
 
 
 def _container_addresses():
@@ -116,11 +120,18 @@ class Ollama:
         _call(self.url, "/api/generate", {"model": name, "keep_alive": -1 if forever else "5m", "options": {"num_ctx": context} if context else {}}, timeout=1800)
 
 
-def ask_checked(teacher, prompt, schema, check, seed, temperature, log=print, tries=5):
-    """Ask until the answer passes `check`, which returns the cleaned value or raises ValueError."""
+def ask_checked(teacher, prompt, schema, check, seed, temperature, log=print, tries=5, otherwise=None):
+    """Ask until the answer passes `check`, which returns the cleaned value or raises ValueError. `otherwise`: what to
+    settle for when no answer passes, for requests that the run can do without."""
+    offline = False
     for attempt in range(tries):
         try:
             return check(teacher.ask(prompt, schema, seed + 1_000_003 * attempt, temperature))
         except (TeacherError, ValueError, KeyError, TypeError) as error:
-            log(f"  asking again ({attempt + 1}/{tries}): {str(error)[:160]}")
+            offline = isinstance(error, Unreachable)
+            log(f"  unusable answer ({attempt + 1}/{tries}): {str(error)[:160]}")
+    if offline:
+        raise SystemExit("The teacher stopped responding. Everything so far is saved; run the same command to continue.")
+    if otherwise is not None:
+        return otherwise
     raise SystemExit("The teacher kept giving unusable answers. Everything so far is saved; run the same command to continue.")
