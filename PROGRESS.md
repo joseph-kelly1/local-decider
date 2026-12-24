@@ -5,6 +5,9 @@ Newest first.
 ## 2026-12-24
 
 - **Licence added:** Apache-2.0.
+- **M0 passed: the idea works.** A 0.8B model trained only on teacher-written examples went from 83.3% to **91.4%** on 900 human-labelled messages. It now handles far more messages with confidence. [Full results](experiments/m0/README.md).
+  - Training used about 4 GB of GPU memory and took 41 minutes on one V100.
+  - `flash-linear-attention` works on V100s and cuts training time per example by about a third.
 - **M0 started.** Testing the full loop on 30 bank-message categories, scored on 900 human-labelled messages.
   - Untrained 0.8B model: 78.2%. With the teacher's option descriptions: 83.3%.
   - Confirmed the model has no text output layer.

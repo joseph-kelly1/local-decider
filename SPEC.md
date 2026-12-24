@@ -166,6 +166,8 @@ Because no person checks the answers, labelling must be stricter:
 5. If the answer can be calculated, code decides instead of the teacher.
 6. If a second teacher is connected, it labels too. A different model is a better check than asking the same one twice.
 
+**M0 showed why this matters:** relabelling overruled the writer on 353 of 1,360 examples. In about a third of its batches, the teacher had lost its place and written messages for the wrong option.
+
 If the teacher often disagrees with itself, the task rules are unclear. The app has it rewrite the rules and try again, up to twice.
 
 ### Early trial: gpt-oss:120b as a local teacher (2026-12-24)
@@ -315,10 +317,10 @@ App server ---- SQLite + project folders
 
 | Hardware | v1 plan | Status |
 |---|---|---|
-| NVIDIA, 4–8 GB | Kev-0.8B | Kev's docs say 0.8B fine-tunes on 4 GB; not tested by us |
+| NVIDIA, 4–8 GB | Kev-0.8B | Training used about 4.1 GB in M0 with short inputs, so 6 GB or more is safer |
 | NVIDIA, 16 GB | Kev-0.8B; 4B experimental | Kev's 4B recipe peaked at 24.6 GB on an H100, so it needs memory savings to fit |
 | NVIDIA, 24 GB or more | Kev-4B | To be tested |
-| Older NVIDIA without bf16 (such as V100) | Kev-0.8B; 4B only if fp16 works | Tested in M0 |
+| Older NVIDIA without bf16 (such as V100) | Kev-0.8B; 4B only if fp16 works | 0.8B works in fp32 (M0); 4B not tested |
 | Apple Silicon | Runs in v1.0; training in v1.1 | Kev supports it; not tested by us |
 | Windows | Through WSL, after Linux and Mac | To be tested |
 | No GPU | Runs 0.8B; training not offered | Speed to be measured |

@@ -2,7 +2,7 @@
 
 **Describe a decision in one sentence. Get a small model that makes it on your own computer.**
 
-> **Status: early research.** There is no app to install yet. We are testing whether the idea works before building the interface.
+> **Status: early research.** There is no app to install yet. The first test worked: a 0.8B model trained only on teacher-written examples went from 83.3% to 91.4% on real, human-labelled messages.
 
 For example: "Sort support messages into billing, shipping or returns."
 
@@ -19,8 +19,8 @@ A larger "teacher" model turns that sentence into practice examples. The app the
 
 | Milestone | Status |
 |---|---|
-| M0: prove a small model improves from teacher-written examples | **In progress** ([details](experiments/m0/README.md)) |
-| M1: command-line version | Not started |
+| M0: prove a small model improves from teacher-written examples | **Done: 83.3% → 91.4%** ([details](experiments/m0/README.md)) |
+| M1: command-line version | **Next** |
 | M2: check reported scores against human labels | Not started |
 | M3: account sign-in and browser interface | Not started |
 | M4: installer and first release | Not started |
