@@ -124,6 +124,27 @@ The layout is fixed: every plan has meanings, rules and assumptions, and every q
     return ask_checked(teacher, prompt, obj(problems=listing(TEXT, 0, 8), plan=TASK), check, seed, 0.2, log)
 
 
+def put_back_lost(teacher, sentence, first, task, seed, log):
+    """A review sometimes drops a decision that the sentence did ask for. Ask about each dropped one on its own."""
+    kept = {q["id"] for q in task["questions"]}
+    lost = [q for q in first["questions"] if q["id"] not in kept]
+    if not lost or len(task["questions"]) >= len(first["questions"]):    # nothing dropped, or only renamed
+        return task
+    back = []
+    for i, q in enumerate(lost):
+        prompt = f"""Someone wrote this sentence to ask for a text classifier:
+"{sentence}"
+
+Does the sentence itself ask for this decision: "{q['instructions']}" ({' / '.join(o['name'] for o in q['options'])})?
+Answer true only if the sentence mentions it. Answer false if it is an extra that somebody added."""
+        if ask_checked(teacher, prompt, obj(asked_for={"type": "boolean"}), lambda a: a["asked_for"], seed + i, 0.1, log):
+            back.append(q)
+    if back:     # a question the draft didn't have is the lost ones merged or renamed, so it makes way for them
+        known = {q["id"] for q in first["questions"]}
+        task["questions"] = [q for q in task["questions"] if q["id"] in known] + back
+    return check_task(task)
+
+
 def describe(teacher, sentence, task, question, seed, log, trouble=""):
     """Rewrite the option meanings together, so that each says where it ends and its neighbours begin."""
     names = [o["name"] for o in question["options"]]
@@ -179,6 +200,7 @@ One input is: {task['input_is']}, written by {task['written_by']}.
 def make_plan(teacher, sentence, seed=1, log=print):
     first = draft(teacher, sentence, seed, log)
     problems, task = review(teacher, sentence, first, seed + 1, log)
+    task = put_back_lost(teacher, sentence, json.loads(json.dumps(first)), task, seed + 5, log)
     for i, q in enumerate(task["questions"]):
         q["options"] = describe(teacher, sentence, task, q, seed + 10 + i, log)
     task["variety"] = variety(teacher, sentence, task, seed + 20, log)

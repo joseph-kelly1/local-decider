@@ -129,6 +129,18 @@ class PartsTest(unittest.TestCase):
                       "Assign both labels when unsure.", "If it is about another song, choose music.", "If it mentions other people, choose news."]
         self.assertEqual(plan.tidy(t, "music or news")["rules"], ["If it is about another song, choose music.", "If it mentions other people, choose news."])
 
+    def test_dropped_decisions_come_back_only_if_asked_for(self):
+        class Teacher:
+            def ask(self, prompt, schema, seed=0, temperature=0):
+                return {"asked_for": "angry" in prompt.split("Does the sentence itself")[1]}
+        question = lambda id_: {"id": id_, "type": "yes_no", "instructions": f"Is it {id_}?", "options": [{"name": n, "meaning": "m"} for n in ("yes", "no")]}
+        first = {"questions": [question("topic"), question("angry"), question("urgent")]}
+        task = plan.put_back_lost(Teacher(), "s", first, {"questions": [question("topic")]}, 0, print)
+        self.assertEqual([q["id"] for q in task["questions"]], ["topic", "angry"])
+        first = {"questions": [question("angry topic"), question("angry")]}
+        task = plan.put_back_lost(Teacher(), "s", first, {"questions": [question("merged")]}, 0, print)
+        self.assertEqual([q["id"] for q in task["questions"]], ["angry topic", "angry"])
+
     def test_review_cannot_turn_a_scale_into_options(self):
         t = plan.tidy(self.task("choice", "low", "mid", "high"), "Rate it", self.task("scale", "a", "b", "c"))
         self.assertEqual(t["questions"][0]["type"], "scale")
