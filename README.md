@@ -2,7 +2,7 @@
 
 **Describe a decision in one sentence. Get a small model that makes it on your own computer.**
 
-> **Status: early, but it works from the command line.** One sentence produced a model that sorts real bank messages into 30 topics with 92.6% accuracy, up from 84.2% before training. There is no graphical app yet, and training needs Linux and an NVIDIA GPU.
+> **Status: early, but it works from the command line.** From one sentence each, it made models that reach about 91% on real bank messages, 91% on voice commands and 87 to 92% on spam texts, checked against people's labels. There is no graphical app yet, and training needs Linux and an NVIDIA GPU.
 
 For example: "Sort support messages into billing, shipping or returns."
 
@@ -25,7 +25,7 @@ uv tool install git+https://github.com/joseph-kelly1/local-decider
 local-decider make "Tell me if a text message is spam."
 ```
 
-The first run also downloads the training engine (several GB). After that, a run takes about 15 to 25 minutes on two V100 GPUs. Add `--mode full` for four times the examples. If it stops for any reason, `local-decider resume <name>` carries on from the last saved step.
+The first run also downloads the training engine (several GB). After that, a run takes about 20 to 30 minutes on two V100 GPUs. Add `--mode full` for four times the examples. If it stops for any reason, `local-decider resume <name>` carries on from the last saved step.
 
 ```bash
 local-decider decide <name> "You have won a prize! Call now"

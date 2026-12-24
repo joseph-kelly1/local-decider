@@ -1,6 +1,6 @@
 # Local Decider: v1 spec
 
-Status: draft 2, 2026-12-24. Nothing is built yet. "Local Decider" is a working name.
+Status: draft 2, 2026-12-24. The command-line version (M1) works with Ollama; the rest isn't built yet. "Local Decider" is a working name.
 
 ## What it is
 
