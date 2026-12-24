@@ -32,6 +32,12 @@ local-decider decide <name> "You have won a prize! Call now"
 local-decider show <name>      # the scorecard
 ```
 
+**Experimental:** options that change with each input, such as "Pick the best reply from the suggested replies." The app notices this from the sentence, and you give the options with each text. These models are [not good enough to rely on yet](experiments/m2/README.md).
+
+```bash
+local-decider decide <name> "Where is my parcel?" --options "It ships today." "Thanks for your order!"
+```
+
 A finished model runs without a GPU or an internet connection.
 
 ## Progress
@@ -40,7 +46,7 @@ A finished model runs without a GPU or an internet connection.
 |---|---|
 | M0: prove a small model improves from teacher-written examples | **Done: 83.3% → 91.4%** ([details](experiments/m0/README.md)) |
 | M1: command-line version | **Works with Ollama** ([results](experiments/m1/README.md)) |
-| M2: check reported scores against human labels | Started: 4 tasks checked |
+| M2: check reported scores against human labels | Started: 5 tasks checked ([changing options](experiments/m2/README.md)) |
 | M3: account sign-in and browser interface | Not started |
 | M4: installer and first release | Not started |
 

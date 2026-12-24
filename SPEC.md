@@ -80,7 +80,7 @@ Removing the layer doesn't shrink the Qwen3.5 models. Their text output layer sh
 
 ## Decision types
 
-Text input only, with one to three questions per task: **yes/no**, **pick one**, or **score** on an ordered scale. The teacher picks the types from the sentence. Input that is too long gets a clear error and is never silently cut.
+Text input only, with one to three questions per task: **yes/no**, **pick one**, or **score** on an ordered scale. The teacher picks the types from the sentence. Input that is too long gets a clear error and is never silently cut. Options can also come with each input, such as "which of these replies fits best?"; those tasks have one question and are experimental ([results](experiments/m2/README.md)).
 
 ## Connecting a teacher
 

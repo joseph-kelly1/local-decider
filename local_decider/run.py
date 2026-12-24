@@ -285,6 +285,8 @@ class Run:
                 "trained": model == "trained", "why_untrained": "the untrained model was already good enough" if self.skip_training else "training didn't beat the untrained model",
                 "practice": len(self.rows("practice")), "tuning": len(self.rows("tuning")), "exam_size": len(self.rows("exam")), "mode": state["mode"],
                 "ms_each": read_json(self.p.path(f"exam.{model}.json"))["ms_each"], "device": state["done"]["exam"]["device"], "minutes": sum(s["seconds"] for s in state["done"].values()) / 60}
+        if pick.is_pick(task) and card["verdict"] == "ready":      # its own exam is too easy to promise that; see experiments/m2
+            card["verdict"] = "use with review"
         write_json(self.p.path("scorecard.json"), card)
         self.p.path("scorecard.md").write_text(report.scorecard(card), encoding="utf-8")
 

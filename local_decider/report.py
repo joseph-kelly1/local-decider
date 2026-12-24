@@ -100,6 +100,10 @@ VERDICTS = {"ready": "Ready. Let it decide alone when it is confident, and check
             "not reliable": "Not reliable enough to use. A clearer sentence or a stronger teacher may help."}
 
 
+PICK_WARNING = ("**Don't rely on this score.** It compares the model with the teacher on examples the teacher wrote. For models whose options change with each input, "
+                "those examples are still much easier than real ones: in our test a model scored 83% here and 45% on questions from people. Try it on your own examples first.")
+
+
 def pct(x):
     return "n/a" if x is None else f"{100 * x:.0f}%"
 
@@ -108,7 +112,7 @@ def scorecard(card):
     """card: the dictionary saved as scorecard.json."""
     t = card["task"]
     out = [f"# {t['title']}", "", f"> {t['sentence']}", "", f"**{VERDICTS[card['verdict']]}**", "",
-           "Scores compare the model with the teacher, not with people. On real inputs, expect a lower score.", ""]
+           PICK_WARNING if any(q["type"] == "pick" for q in t["questions"]) else "Scores compare the model with the teacher, not with people. On real inputs, expect a lower score.", ""]
     for q in t["questions"]:
         m, base = card["exam"][q["id"]], card["untrained_exam"][q["id"]]
         out += [f"## {q['instructions']}", "", f"- **Matches the teacher {pct(m['accuracy'])} of the time** (±{100 * m['margin']:.0f}, {m['n']} exam examples)"]

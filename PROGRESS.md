@@ -4,6 +4,20 @@ Newest first.
 
 ## 2026-12-24
 
+- **Options that change with each input work, but the models aren't good enough yet.** Checked on 600 story questions written and answered by people ([details](experiments/m2/README.md)):
+
+  | The same small model | Right |
+  |---|---|
+  | Untrained | 45.3% |
+  | Trained on 300 examples from Gemma | 44.5% |
+  | Trained on 300 examples from people | **64.3%** |
+  | Trained on 1,200 examples from people | **71.0%** |
+  | Gemma itself | 78.2% |
+
+  - **The small model can do it; the teacher's examples are the weak part.** They are too easy and unlike real questions.
+  - **The app's own score was badly wrong here:** 83%. The scorecard now warns about this and never says "ready" for these tasks.
+  - On 12 Minecraft situations the trained model got 23 of 36 right, up from 16. Gemma gets 32.
+- **Small base model only.** Larger ones would take too long to train.
 - **M1 works: one sentence in, trained model and scorecard out, with no input.** `local-decider make "..."` plans the task, writes and labels its own examples, trains, calibrates and takes an exam in about 20 to 30 minutes. [Full results](experiments/m1/README.md).
 
   | Checked on examples labelled by people | Before training | After | The app's own score |

@@ -42,6 +42,8 @@ class RunTest(unittest.TestCase):
         self.assertEqual((card["model"], card["exam_size"], card["short"]), ("trained", 30, None))
         self.assertTrue(.25 <= card["exam"]["pick"]["most_common"] <= .5)      # 2 to 4 options each
         self.assertIn("The options come with each input", (folder / "scorecard.md").read_text())
+        self.assertIn("Don't rely on this score", (folder / "scorecard.md").read_text())
+        self.assertNotEqual(card["verdict"], "ready")
         rows = store.read_lines(folder / "practice.rows.jsonl")
         self.assertGreater(len({tuple(sorted(r["options"])) for r in rows}), 15)
         for a, b in zip(rows[::2], rows[1::2]):       # the same options, with a different one right each time
