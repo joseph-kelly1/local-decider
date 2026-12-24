@@ -1,0 +1,264 @@
+"""The whole run, from sentence to scorecard. Every step saves its result, so the same command continues a stopped run."""
+import json
+import random
+import time
+
+from . import engine, examples, plan, report
+from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
+from .teacher import Ollama
+
+MODES = {   # examples per set, and how fast to learn from them
+    "quick": {"practice": 300, "tuning": 100, "exam": 300, "rate": 6e-5, "epochs": 2},
+    "full": {"practice": 1200, "tuning": 200, "exam": 500, "rate": 6e-5, "epochs": 2},
+}
+GOOD_ENOUGH = .95      # an untrained model that already matches the teacher this often isn't trained
+TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
+REWRITES = 2
+
+
+class Run:
+    def __init__(self, folder, address=None, restore=True, teacher=None, engine_module=engine):
+        self.p = Project(folder)
+        self.p.lock()
+        self.address, self.restore, self._teacher, self.engine = address, restore, teacher, engine_module
+
+    # --- helpers
+
+    @property
+    def teacher(self):
+        if self._teacher is None:
+            self._teacher = Ollama(self.p.state.get("teacher"), self.address)
+        if self.p.state.get("teacher") != self._teacher.model:
+            self.p.state["teacher"] = self._teacher.model
+            self.p.save()
+        if "ollama_before" not in self.p.state:   # remember models the user keeps loaded, to put them back at the end
+            pinned = [m for m in self._teacher.loaded() if m.get("expires_at", "") > "2100"]
+            self.p.state["ollama_before"] = [{"name": m["name"], "context": m.get("context_length", 0)} for m in pinned]
+            self.p.save()
+        return self._teacher
+
+    def step(self, name, title, work):
+        if self.p.done(name):
+            return
+        self.p.log(title)
+        start = time.time()
+        info = work() or {}
+        self.p.finish(name, time.time() - start, **info)
+
+    @property
+    def task(self):
+        return read_json(self.p.path("task.json"))
+
+    @property
+    def settings(self):
+        return {**MODES[self.p.state["mode"]], **self.p.state.get("overrides", {})}
+
+    def seed(self, name):
+        return self.p.state["seed"] * 100_000 + 10_000 * ("plan", "exam", "tuning", "practice").index(name)
+
+    def rows(self, name):
+        return read_lines(self.p.path(f"{name}.rows.jsonl"))
+
+    # --- steps
+
+    def plan(self):
+        task = plan.make_plan(self.teacher, self.p.state["sentence"], self.seed("plan") + 1, self.p.log)
+        write_json(self.p.path("task.json"), task)
+        for q in task["questions"]:
+            self.p.log(f"  {q['instructions']}  [{' / '.join(examples.names(q))}]")
+
+    def situations(self):
+        question = self.task["questions"][0]
+        need = sum(self.settings[s] for s in examples.SETS) / len(question["options"])
+        per_option = min(80, max(20, round(need / 5)))   # about five examples share a situation, written in different forms
+        examples.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), per_option, self.seed("plan") + 500, self.p.log)
+
+    def make(self, name):
+        """Write and label one set until it is full. Near-copies of the other sets don't count."""
+        task, want, p = self.task, self.settings[name], self.p
+        situations = read_lines(p.path("situations.jsonl"))
+        seen = [examples.tokens(r["text"]) for other in examples.SETS if other != name for r in self.rows(other)]
+        raw, votes = p.path(f"{name}.written.jsonl"), p.path(f"{name}.votes.jsonl")
+        written = [(b["specs"][i], t) for b in read_lines(raw) for i, t in enumerate(b["texts"])]
+        kept = examples.keep_new([{"text": t, "spec": s} for s, t in written], seen)
+        for batch in range(len(written) // examples.WRITE_BATCH, 3 * want // examples.WRITE_BATCH + 5):
+            if len(kept) >= want:
+                break
+            specs = examples.specs(task, situations, name, batch, self.seed(name))
+            texts = examples.write_batch(self.teacher, task, specs, self.seed(name) + batch, p.log)
+            examples.append_line(raw, {"specs": specs, "texts": texts})
+            kept += examples.keep_new([{"text": t, "spec": s} for s, t in zip(specs, texts)], seen)
+            if (batch + 1) % 10 == 0:
+                p.log(f"  written {len(kept)}/{want}")
+        kept = kept[:want]
+        if len(kept) < want:
+            p.log(f"  the teacher ran out of new ideas: {len(kept)} of {want}")
+        labels = examples.label_all(self.teacher, task, [r["text"] for r in kept], votes, self.seed(name) + 5000, p.log)
+        rows = [{"text": r["text"], **self.settled(task, v), "intended": r["spec"]["answers"], "kind": r["spec"]["kind"], "messy": bool(r["spec"]["messy"])}
+                for r, v in zip(kept, labels)]
+        write_jsonl(p.path(f"{name}.rows.jsonl"), rows)
+        unclear = sum(not all(r["clear"].values()) for r in rows) / len(rows)
+        overruled = sum(r["answers"] != r["intended"] for r in rows) / len(rows)
+        p.log(f"  {len(rows)} examples; the teacher split on {unclear:.0%}; labels overruled the writer on {overruled:.0%}")
+        return {"examples": len(rows), "unclear": round(unclear, 3), "overruled": round(overruled, 3)}
+
+    def clarify(self):
+        """If the teacher often disagrees with itself, its rules are unclear. Rewrite them and keep the version it follows
+        best. Every version has its own files, so a run stopped here still knows the earlier ones."""
+        p, tries = self.p, []
+        for version in range(REWRITES + 1):
+            task_file, rows_file = p.path(f"task.v{version}.json"), p.path(f"tuning.v{version}.jsonl")
+            if version == 0 and not rows_file.exists():
+                write_json(task_file, self.task)
+                write_jsonl(rows_file, self.rows("tuning"))
+            if not task_file.exists():
+                splits = [{"text": r["text"], "votes": v, "question": k} for r in rows for k, v in r["votes"].items() if len(set(v)) > 1]
+                p.log(f"  the teacher split on {unclear:.0%} of examples; rewriting the rules")
+                write_json(task_file, plan.clarify(self.teacher, task, splits, self.seed("plan") + 900 + 10 * version, p.log))
+            task = read_json(task_file)
+            if not rows_file.exists():
+                rows = read_lines(p.path("tuning.v0.jsonl"))
+                votes = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"tuning.votes{version}.jsonl"), self.seed("tuning") + 5000, p.log)
+                write_jsonl(rows_file, [{**r, **self.settled(task, v)} for r, v in zip(rows, votes)])
+            rows = read_lines(rows_file)
+            unclear = sum(not all(r["clear"].values()) for r in rows) / len(rows)
+            tries.append((unclear, version, task, rows))
+            if unclear <= TOO_UNCLEAR:
+                break
+        best = min(tries, key=lambda t: t[:2])
+        write_json(p.path("task.json"), best[2])
+        write_jsonl(p.path("tuning.rows.jsonl"), best[3])
+        return {"unclear": [round(t[0], 3) for t in tries], "used": best[1]}
+
+    @staticmethod
+    def settled(task, votes):
+        s = {q["id"]: examples.settle(q, votes[q["id"]]) for q in task["questions"]}
+        return {"votes": votes, "answers": {k: x[0] for k, x in s.items()}, "shares": {k: x[1] for k, x in s.items()}, "clear": {k: x[2] for k, x in s.items()}}
+
+    def gpu(self):
+        found = self.engine.free_gpu(self._teacher or (self.teacher if self.engine is engine else None), self.p.log)
+        return found if found else (None, 0)
+
+    def records(self, name):
+        path = self.p.path(f"{name}.jsonl")
+        write_jsonl(path, [examples.record(self.task, r["text"], r["answers"], r["shares"] if name == "practice" else None) for r in self.rows(name)])
+        return path
+
+    def judge(self, model, name, temperature=1.0):
+        return report.judged(self.task, self.rows(name), read_json(self.p.path(f"{name}.{model}.json"))["rows"], temperature)
+
+    def score_untrained(self):
+        gpu, _ = self.gpu()
+        self.engine.score(self.engine.START, [(self.records(s), self.p.path(f"{s}.untrained.json")) for s in ("tuning",)], gpu, self.p.path("engine.log"))
+        right = report.share(self.judge("untrained", "tuning"))
+        self.p.log(f"  the untrained model matches the teacher on {right:.0%} of tuning examples")
+        return {"accuracy": right}
+
+    @property
+    def skip_training(self):
+        return self.p.state["done"]["score untrained"]["accuracy"] >= GOOD_ENOUGH and not self.p.state.get("always_train")
+
+    def train(self):
+        gpu, free = self.gpu()
+        if gpu is None:
+            raise SystemExit("Training needs an NVIDIA GPU. The examples are saved; copy the project folder to a machine with one to continue.")
+        s = self.settings
+        self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, s["epochs"], s["rate"], self.p.state["seed"], self.p.path("engine.log"), self.p.log)
+        self.engine.score(self.p.path("model"), [(self.p.path("tuning.jsonl"), self.p.path("tuning.trained.json"))], gpu, self.p.path("engine.log"))
+        right = report.share(self.judge("trained", "tuning"))
+        self.p.log(f"  the trained model matches the teacher on {right:.0%} of tuning examples")
+        return {"accuracy": right}
+
+    def choose(self):
+        """Pick the model and its confidence settings on the tuning set only."""
+        options = ["untrained"] + ([] if self.skip_training else ["trained"])
+        found = {}
+        for model in options:
+            t = report.fit_temperature(self.task, self.rows("tuning"), read_json(self.p.path(f"tuning.{model}.json"))["rows"])
+            lines = self.judge(model, "tuning", t)
+            found[model] = {"temperature": t, "accuracy": report.share(lines), "log_loss": report.log_loss(lines),
+                            "cutoffs": {q["id"]: report.fit_cutoff([j for j in lines if j["q"] == q["id"]]) for q in self.task["questions"]}}
+        best = max(options, key=lambda m: (found[m]["accuracy"], -found[m]["log_loss"]))
+        if best == "trained":
+            self.engine.set_temperature(self.p.path("model"), found[best]["temperature"], self.p.path("engine.log"))
+        write_json(self.p.path("choice.json"), {"model": best, "all": found})
+        self.p.log(f"  using the {best} model")
+
+    def exam(self):
+        """Taken once, after every choice has been made."""
+        gpu, _ = self.gpu()
+        data = self.records("exam")
+        self.engine.score(self.engine.START, [(data, self.p.path("exam.untrained.json"))], gpu, self.p.path("engine.log"))
+        if not self.skip_training:
+            self.engine.score(self.p.path("model"), [(data, self.p.path("exam.trained.json"))], gpu, self.p.path("engine.log"))
+        return {"device": "cpu" if gpu is None else "gpu"}
+
+    def card(self):
+        choice, task, state = read_json(self.p.path("choice.json")), self.task, self.p.state
+        model, found = choice["model"], choice["all"]
+        lines, base = self.judge(model, "exam", found[model]["temperature"]), self.judge("untrained", "exam", found["untrained"]["temperature"])
+        only = lambda rows, qid: [j for j in rows if j["q"] == qid]
+        exam = {q["id"]: report.measure(only(lines, q["id"]), found[model]["cutoffs"][q["id"]]) for q in task["questions"]}
+        order = lines[:]
+        random.Random(0).shuffle(order)
+        levels = ["ready", "use with review", "not reliable"]
+        card = {"task": {k: task[k] for k in ("title", "sentence", "questions", "rules", "assumptions")}, "model": model, "exam": exam,
+                "untrained_exam": {q["id"]: report.measure(only(base, q["id"]), found["untrained"]["cutoffs"][q["id"]]) for q in task["questions"]},
+                "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
+                "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "base": self.engine.START,
+                "trained": model == "trained", "why_untrained": "the untrained model was already good enough" if self.skip_training else "training didn't beat the untrained model",
+                "practice": len(self.rows("practice")), "tuning": len(self.rows("tuning")), "exam_size": len(self.rows("exam")), "mode": state["mode"],
+                "ms_each": read_json(self.p.path(f"exam.{model}.json"))["ms_each"], "device": state["done"]["exam"]["device"], "minutes": sum(s["seconds"] for s in state["done"].values()) / 60}
+        write_json(self.p.path("scorecard.json"), card)
+        self.p.path("scorecard.md").write_text(report.scorecard(card), encoding="utf-8")
+
+    def put_back(self):
+        """Reload models the user keeps in Ollama permanently. Runs after a failure too."""
+        before = self.p.state.get("ollama_before") or []
+        if not (self.restore and before and self._teacher):
+            return
+        try:
+            if any(m["name"] == self._teacher.model for m in self._teacher.loaded()) and self._teacher.model not in [b["name"] for b in before]:
+                self._teacher.unload(self._teacher.model)
+            for m in before:
+                self.p.log(f"loading {m['name']} into Ollama again")
+                self._teacher.load(m["name"], m["context"], True)
+        except Exception as error:   # the result matters more than this
+            self.p.log(f"  couldn't: {error}")
+
+    def go(self):
+        try:
+            if self.engine is engine:
+                engine.setup(self.p.log)
+            self.step("plan", "planning the task", self.plan)
+            self.step("situations", "thinking of situations", self.situations)
+            self.step("tuning", "making the tuning set", lambda: self.make("tuning"))
+            self.step("clarify", "checking that the rules are clear", self.clarify)
+            self.step("exam set", "making the exam", lambda: self.make("exam"))
+            self.step("score untrained", "scoring the untrained model", self.score_untrained)
+            if not self.skip_training:
+                self.step("practice", "making practice examples", lambda: self.make("practice"))
+                self.step("train", "training", self.train)
+            self.step("choose", "choosing and calibrating", self.choose)
+            self.step("exam", "taking the exam", self.exam)
+            self.step("card", "writing the scorecard", self.card)
+        finally:
+            self.put_back()
+            self.p.unlock()
+        return read_json(self.p.path("scorecard.json"))
+
+
+def projects_dir():
+    return home() / "projects"
+
+
+def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=False):
+    """The folder for this sentence. The same sentence and mode give the same folder, so repeating a command continues it."""
+    folder = projects_dir() / (name or f"{slug(sentence)}-{mode}")
+    state = read_json(folder / "run.json")
+    if state is None:
+        folder.mkdir(parents=True, exist_ok=True)
+        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "always_train": always_train, "done": {}})
+    elif state["sentence"] != sentence or state["mode"] != mode:
+        raise SystemExit(f"{folder.name} already exists for another sentence or mode. Choose another --name.")
+    return folder

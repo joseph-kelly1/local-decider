@@ -1,0 +1,138 @@
+import multiprocessing
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from local_decider import examples, plan, report, store
+from local_decider.run import MODES, Run, start
+from tests.fakes import FakeEngine, FakeTeacher
+
+SMALL = {"practice": 40, "tuning": 30, "exam": 30}
+
+
+def run_once(folder, die_after=None, **kw):
+    r = Run(folder, teacher=FakeTeacher(die_after=die_after, **kw), engine_module=FakeEngine())
+    r.p.state["overrides"] = SMALL
+    r.p.save()
+    return r.go()
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        for p in (mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": self.tmp.name}), mock.patch.object(store.Project, "log", lambda *a: None)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_finishes_for_every_question_type(self):
+        for kind in ("choice", "yes_no", "scale"):
+            with self.subTest(kind):
+                folder = start("sort things", name=kind)
+                card = run_once(folder, question=kind)
+                self.assertEqual(card["model"], "trained")
+                self.assertIn("Matches the teacher", (folder / "scorecard.md").read_text())
+                self.assertEqual(card["exam_size"], 30)
+
+    def test_killed_runs_resume_to_the_same_result(self):
+        whole, broken = start("sort", name="whole"), start("sort", name="broken")
+        want = run_once(whole)
+        fork, restarts = multiprocessing.get_context("fork"), 0
+        while not (broken / "scorecard.json").exists():
+            child = fork.Process(target=run_once, args=(broken, 6))    # dies on its 7th question to the teacher
+            child.start()
+            child.join()
+            restarts += 1
+            self.assertLess(restarts, 100)
+        self.assertGreater(restarts, 5)
+        got = store.read_json(broken / "scorecard.json")
+        for key in ("exam", "untrained_exam", "verdict", "cutoffs", "temperature", "practice"):
+            self.assertEqual(got[key], want[key], key)
+        for name in examples.SETS:
+            self.assertEqual((broken / f"{name}.rows.jsonl").read_bytes(), (whole / f"{name}.rows.jsonl").read_bytes())
+
+    def test_good_untrained_model_is_not_trained(self):
+        folder = start("sort", name="good")
+        engine = FakeEngine(untrained=1.0)
+        r = Run(folder, teacher=FakeTeacher(), engine_module=engine)
+        r.p.state["overrides"] = SMALL
+        self.assertEqual((r.go()["model"], engine.trained_times), ("untrained", 0))
+
+    def test_worse_training_is_thrown_away(self):
+        r = Run(start("sort", name="worse"), teacher=FakeTeacher(), engine_module=FakeEngine(untrained=.8, trained=.3))
+        r.p.state["overrides"] = SMALL
+        self.assertEqual(r.go()["model"], "untrained")
+
+    def test_unclear_rules_are_rewritten(self):
+        folder = start("sort", name="unclear")
+        run_once(folder, split=.6)
+        self.assertGreater(len(store.read_json(folder / "run.json")["done"]["clarify"]["unclear"]), 1)
+
+    def test_no_text_is_in_two_sets(self):
+        folder = start("sort", name="sets")
+        run_once(folder)
+        texts = [r["text"] for s in examples.SETS for r in store.read_lines(folder / f"{s}.rows.jsonl")]
+        self.assertEqual(len(texts), len(set(texts)))
+
+    def test_same_sentence_continues_and_another_is_refused(self):
+        self.assertEqual(start("a b"), start("a b"))
+        with self.assertRaises(SystemExit):
+            start("something else", name=start("a b").name)
+
+
+class PartsTest(unittest.TestCase):
+    def test_damaged_last_line_is_dropped(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "x.jsonl"
+            store.append_line(path, {"a": 1})
+            with open(path, "a") as f:
+                f.write('{"a": 2')
+            self.assertEqual(store.read_lines(path), [{"a": 1}])
+            store.append_line(path, {"a": 3})
+            self.assertEqual(store.read_lines(path), [{"a": 1}, {"a": 3}])
+
+    def task(self, type_, *names):
+        return {"questions": [{"id": "q", "type": type_, "instructions": "?", "options": [{"name": n, "meaning": "m"} for n in names]}], "rules": ["If unclear, choose other.", "Prefer billing."]}
+
+    def test_catch_all_is_removed_only_when_the_sentence_names_everything(self):
+        t = plan.tidy(self.task("choice", "billing", "returns", "other"), "Sort into billing or return")
+        self.assertEqual(examples.names(t["questions"][0]), ["billing", "returns"])
+        self.assertEqual(t["rules"], ["Prefer billing."])
+        t = plan.tidy(self.task("choice", "bug", "feature", "other"), "Triage my issues")
+        self.assertEqual(len(t["questions"][0]["options"]), 3)
+        t = plan.tidy(self.task("choice", "billing", "returns", "other"), "Sort into billing, returns or other")
+        self.assertEqual(len(t["questions"][0]["options"]), 3)
+
+    def test_review_cannot_turn_a_scale_into_options(self):
+        t = plan.tidy(self.task("choice", "low", "mid", "high"), "Rate it", self.task("scale", "a", "b", "c"))
+        self.assertEqual(t["questions"][0]["type"], "scale")
+
+    def test_votes(self):
+        scale, choice = self.task("scale", "a", "b", "c")["questions"][0], self.task("choice", "a", "b", "c")["questions"][0]
+        self.assertEqual(examples.settle(scale, ["a", "c", "b"])[0], "b")
+        self.assertEqual(examples.settle(choice, ["a", "c", "c"]), ("c", {"a": 1 / 3, "c": 2 / 3}, False))
+
+    def test_yes_no_probabilities_are_not_swapped(self):
+        q = self.task("yes_no", "yes", "no")["questions"][0]
+        self.assertEqual(report.by_name(q, {"false": -1.0, "true": 2.0}), {"yes": 2.0, "no": -1.0})
+        self.assertIs(examples.record({"questions": [q]}, "x", {"q": "no"})["questions"]["q"]["label"], False)
+
+    def test_cutoff(self):
+        lines = [{"sure": 1 - i / 100, "right": i < 50} for i in range(100)]
+        self.assertAlmostEqual(report.fit_cutoff(lines), .49, places=1)
+        self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": False}] * 40))
+
+    def test_sets_get_different_situations(self):
+        rows = [{"option": "a", "part": 0, "plain": [f"p{i}" for i in range(12)], "tricky": [f"t{i}" for i in range(8)]}]
+        parts = [set(examples.share_situations(rows, s, k, "a")) for s in examples.SETS for k in ("plain", "tricky")]
+        self.assertEqual(sum(map(len, parts)), 20)
+        self.assertEqual(len(set().union(*parts)), 20)
+
+    def test_modes(self):
+        self.assertLess(MODES["quick"]["practice"], MODES["full"]["practice"])
+
+
+if __name__ == "__main__":
+    unittest.main()

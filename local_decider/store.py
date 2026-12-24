@@ -1,0 +1,103 @@
+"""A project folder that survives being stopped at any moment."""
+import fcntl
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+
+def home():
+    base = os.environ.get("LOCAL_DECIDER_HOME")
+    return Path(base).expanduser() if base else Path.home() / ".local" / "share" / "local-decider"
+
+
+def write_json(path, value):
+    """Write to a side file and rename, so a reader never sees half a file."""
+    path = Path(path)
+    side = path.with_name(path.name + ".part")
+    side.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(side, path)
+
+
+def read_json(path, default=None):
+    path = Path(path)
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+
+
+def append_line(path, value):
+    """One finished batch per line. A kill can only damage the last line, which read_lines drops."""
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(value, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def read_lines(path):
+    path = Path(path)
+    if not path.exists():
+        return []
+    raw = path.read_bytes()
+    rows, good = [], 0
+    for line in raw.splitlines(keepends=True):
+        try:
+            if not line.endswith(b"\n"):
+                raise ValueError("unfinished line")
+            rows.append(json.loads(line))
+        except ValueError:
+            break
+        good += len(line)
+    if good < len(raw):   # cut the damaged tail off, or the next append would join onto it
+        with open(path, "r+b") as f:
+            f.truncate(good)
+    return rows
+
+
+def write_jsonl(path, rows):
+    path = Path(path)
+    side = path.with_name(path.name + ".part")
+    side.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+    os.replace(side, path)
+
+
+def slug(text, limit=40):
+    words = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return words[:limit].rstrip("-") or "decider"
+
+
+class Project:
+    def __init__(self, folder):
+        self.dir = Path(folder)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.state = read_json(self.dir / "run.json", {"done": {}})
+
+    def path(self, name):
+        return self.dir / name
+
+    def save(self):
+        write_json(self.dir / "run.json", self.state)
+
+    def done(self, step):
+        return step in self.state["done"]
+
+    def finish(self, step, seconds, **info):
+        self.state["done"][step] = {"seconds": round(seconds, 1), **info}
+        self.save()
+
+    def log(self, message):
+        line = f"{time.strftime('%H:%M:%S')} {message}"
+        print(line, flush=True)
+        with open(self.dir / "run.log", "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
+    def lock(self):
+        """Refuse to run the same project twice at once. The lock goes away with the process."""
+        self._lock = open(self.dir / ".lock", "w")
+        try:
+            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self._lock.close()
+            raise SystemExit(f"{self.dir.name} is already running.") from None
+
+    def unlock(self):
+        self._lock.close()

@@ -1,0 +1,83 @@
+"""A stand-in teacher and engine, so the whole run can be tested in seconds without a GPU or Ollama."""
+import hashlib
+import json
+import os
+import random
+import re
+from pathlib import Path
+
+WORDS = "amber boat candle drift ember fjord grape hollow iris jungle kettle lemon marble nectar orbit pebble quartz ribbon saddle timber umbrella velvet willow yonder zephyr".split()
+
+
+class FakeTeacher:
+    model, is_local = "fake", False
+
+    def __init__(self, question="choice", die_after=None, split=.1):
+        self.question, self.die_after, self.split, self.calls = question, die_after, split, 0
+
+    def loaded(self):
+        return []
+
+    def ask(self, prompt, schema, seed=0, temperature=0):
+        self.calls += 1
+        if self.die_after is not None and self.calls > self.die_after:
+            os._exit(9)     # like kill -9: no clean-up of any kind
+        rng = random.Random(hashlib.sha256(f"{prompt}|{seed}".encode()).hexdigest())
+        if "plan" in schema["properties"]:
+            return {"problems": [], "plan": self.task()}
+        if "questions" in schema["properties"]:
+            return self.task()
+        return self.fill(schema, rng, prompt)
+
+    def task(self):
+        names = {"choice": ["red", "green", "blue"], "yes_no": ["yes", "no"], "scale": ["low", "middle", "high"]}[self.question]
+        return {"title": "t", "input_is": "a text", "written_by": "someone", "rules": ["r1", "r2", "r3"], "assumptions": ["a"],
+                "questions": [{"id": "Main One", "type": self.question, "instructions": "Which?", "options_named_in_sentence": True, "options": [{"name": n, "meaning": f"about {n}"} for n in names]}]}
+
+    def fill(self, schema, rng, prompt, key=""):
+        kind = schema["type"]
+        if kind == "object":
+            return {k: self.fill(v, rng, prompt, k) for k, v in schema["properties"].items()}
+        if kind == "array":
+            return [self.fill(schema["items"], rng, prompt) for _ in range(schema["minItems"])]
+        if kind == "integer":
+            return rng.randint(5, 30)
+        if "enum" in schema:    # labelling: read the answer the text gives away, sometimes disagree
+            line = re.search(rf"^\[{key}\] (.*)$", prompt, re.M)
+            right = next(n for n in schema["enum"] if line and f"about-{n}" in line[1])
+            return rng.choice(schema["enum"]) if rng.random() < self.split else right
+        answer = key.split(". ", 1)[-1]
+        return " ".join(rng.choices(WORDS, k=8)) + f" about-{answer}"
+
+
+class FakeEngine:
+    START = "fake@1"
+
+    def __init__(self, untrained=.6, trained=.9):
+        self.skill, self.trained_times = {"untrained": untrained, "trained": trained}, 0
+
+    def free_gpu(self, teacher, log):
+        return 0, 16
+
+    def score(self, run, pairs, gpu, logfile):
+        skill = self.skill["untrained" if run == self.START else "trained"]
+        for source, target in pairs:
+            rows = []
+            for n, line in enumerate(Path(source).read_text().splitlines()):
+                r, rng = json.loads(line), random.Random(f"{n}{run == self.START}")
+                scores = {}
+                for qid, q in r["questions"].items():
+                    keys = list(q["criteria"]) if q["type"] == "choice" else ["false", "true"] if q["type"] == "noul" else [str(i) for i in range(len(q["criteria"]))]
+                    right = q["label"] if q["type"] == "choice" else str(q["label"]).lower()
+                    good = rng.random() < skill
+                    pick = right if good else rng.choice([k for k in keys if k != right])
+                    scores[qid] = {k: (rng.uniform(2, 5) if good else rng.uniform(.5, 2)) if k == pick else 0.0 for k in keys}
+                rows.append(scores)
+            Path(target).write_text(json.dumps({"rows": rows, "ms_each": 1.0}))
+
+    def train(self, data, out, *rest):
+        self.trained_times += 1
+        out.mkdir(exist_ok=True)
+
+    def set_temperature(self, run, value, logfile):
+        (run / "temperature").write_text(str(value))

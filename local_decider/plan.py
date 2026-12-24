@@ -1,0 +1,209 @@
+"""One sentence -> a full task: questions, options, what each option means, tie-break rules and assumptions."""
+import json
+import re
+
+from .teacher import ask_checked
+
+TEXT = {"type": "string"}
+MAX_OPTIONS = 40
+
+
+def listing(item, low, high):
+    return {"type": "array", "items": item, "minItems": low, "maxItems": high}
+
+
+def obj(**fields):
+    return {"type": "object", "properties": fields, "required": list(fields)}
+
+
+OPTION = obj(name=TEXT, meaning=TEXT)
+QUESTION = obj(id=TEXT, type={"type": "string", "enum": ["yes_no", "choice", "scale"]}, instructions=TEXT,
+               options_named_in_sentence={"type": "boolean"}, options=listing(OPTION, 2, MAX_OPTIONS))
+TASK = obj(title=TEXT, input_is=TEXT, written_by=TEXT, questions=listing(QUESTION, 1, 3), rules=listing(TEXT, 3, 8), assumptions=listing(TEXT, 1, 6))
+
+GUIDE = """How to fill it in:
+- input_is: what one input is, in a few words, such as "an email sent to a shop's support address". written_by: who or what produces it.
+- questions: use ONE question unless the sentence clearly asks for separate decisions. Never more than three.
+- type: "yes_no" for a yes/no decision, "choice" to pick one of several options, "scale" for an ordered rating.
+- instructions: the question itself, short and direct, such as "Which team should handle this message?"
+- options for "yes_no": exactly two, named "yes" and "no".
+- options for "scale": 3 to 5 levels, ordered from lowest to highest.
+- options for "choice": if the sentence names the options, use exactly those, with the same names, and add none. If it doesn't, choose the fewest options that cover nearly every likely input without overlapping, and make the last one "other" if some inputs would fit none.
+- option names: 1 to 3 plain words. meaning: one sentence of at most 25 words saying what belongs there.
+- rules: how to decide inputs that seem to fit two options or are unclear. Each rule names the answer to give. "other" is for inputs that fit no option, not for unclear ones.
+- assumptions: what you had to guess about what the person wants."""
+
+
+def check_task(task):
+    ids = set()
+    for q in task["questions"]:
+        q["id"] = "_".join(q["id"].lower().split()) or "answer"
+        if q["id"] in ids:
+            raise ValueError(f"two questions are called {q['id']}")
+        ids.add(q["id"])
+        for o in q["options"]:
+            o["name"], o["meaning"] = " ".join(o["name"].split()), " ".join(o["meaning"].split())
+        if q["type"] == "yes_no":
+            by_name = {o["name"].lower(): {**o, "name": o["name"].lower()} for o in q["options"]}
+            if set(by_name) != {"yes", "no"}:
+                raise ValueError("a yes/no question needs exactly the options yes and no")
+            q["options"] = [by_name["yes"], by_name["no"]]
+        names = [o["name"].lower() for o in q["options"]]
+        if len(set(names)) != len(names) or not all(names):
+            raise ValueError("option names must be filled in and different from each other")
+        if q["type"] == "scale" and not 3 <= len(names) <= 7:
+            raise ValueError("a scale needs 3 to 7 levels")
+    return task
+
+
+CATCH_ALL = {"other", "others", "none", "none of these", "something else", "unclear", "unknown", "unsure"}
+
+
+def stem(word):
+    word = word.lower()
+    for ending in ("ing", "ies", "es", "s", "y", "e"):
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            return word[:-len(ending)]
+    return word
+
+
+def in_sentence(name, sentence):
+    said = {stem(w) for w in re.findall(r"[^\W_]+", sentence)}
+    return all(stem(w) in said for w in re.findall(r"[^\W_]+", name))
+
+
+def tidy(task, sentence, first=None):
+    """Structure the teacher tends to get wrong, settled by code: no catch-all on a list the sentence spells out or on a
+    yes/no question, and a review may not turn a scale into unordered options."""
+    before = {frozenset(o["name"].lower() for o in q["options"]): q["type"] for q in (first or {"questions": []})["questions"]}
+    was_scale = [q for q in (first or {"questions": []})["questions"] if q["type"] == "scale"]
+    for q in task["questions"]:
+        named = [o for o in q["options"] if o["name"].lower() not in CATCH_ALL]
+        extra = [o["name"].lower() for o in q["options"] if o not in named]
+        if q["type"] == "choice":
+            if {o["name"].lower() for o in named} == {"yes", "no"}:
+                q["type"], q["options"] = "yes_no", named
+            elif len(task["questions"]) == 1 and len(was_scale) == 1 and len(first["questions"]) == 1 or before.get(frozenset(o["name"].lower() for o in q["options"])) == "scale":
+                q["type"], q["options"] = "scale", named
+            elif len(named) >= 2 and all(in_sentence(o["name"], sentence) for o in named) and not any(in_sentence(n, sentence) for n in extra):
+                q["options"] = named
+        gone = [n for n in extra if n not in {o["name"].lower() for o in q["options"]}]
+        if gone:
+            task["rules"] = [r for r in task["rules"] if not any(re.search(rf"\b(choose|pick|answer|use|as|select)\W+{re.escape(n)}\b", r.lower()) for n in gone)]
+    return check_task(task)
+
+
+def draft(teacher, sentence, seed, log):
+    prompt = f"""Someone wants a small text classifier and wrote only this sentence:
+"{sentence}"
+
+They can't be asked anything. Work out what they most likely mean and plan the classifier as JSON.
+
+{GUIDE}"""
+    return ask_checked(teacher, prompt, TASK, lambda t: tidy(t, sentence), seed, 0.3, log)
+
+
+def review(teacher, sentence, task, seed, log):
+    """A separate request compares the plan with the original sentence and returns a corrected one."""
+    prompt = f"""Someone wrote only this sentence to ask for a small text classifier:
+"{sentence}"
+
+Another person turned it into this plan:
+{json.dumps(task, indent=1, ensure_ascii=False)}
+
+Check the plan against the sentence. Look for: options the sentence names that are missing, renamed or added to; questions nobody asked for; options that overlap; inputs that fit nowhere; rules that contradict the sentence or each other; meanings that are vague.
+The JSON layout itself is fixed, so don't comment on it. List only problems that would lead to wrong decisions (an empty list is fine). Then return the whole plan with the problems fixed and everything else unchanged.
+
+{GUIDE}"""
+
+    def check(answer):
+        return [p for p in answer["problems"] if p.strip()], tidy(answer["plan"], sentence, task)
+
+    return ask_checked(teacher, prompt, obj(problems=listing(TEXT, 0, 8), plan=TASK), check, seed, 0.2, log)
+
+
+def describe(teacher, sentence, task, question, seed, log, trouble=""):
+    """Rewrite the option meanings together, so that each says where it ends and its neighbours begin."""
+    names = [o["name"] for o in question["options"]]
+    now = "\n".join(f"- {o['name']}: {o['meaning']}" for o in question["options"])
+    prompt = f"""A small language model will read one input and choose an option using only the option names and descriptions below. It takes them literally, so the descriptions decide how well it works.
+
+Task: "{sentence}"
+One input is: {task['input_is']}, written by {task['written_by']}.
+Question: {question['instructions']}
+Options now:
+{now}
+Rules:
+{chr(10).join('- ' + r for r in task['rules'])}
+{trouble}
+Rewrite the description of every option:
+- Say what the input would be asking for, saying or showing, in the words its writer would use rather than abstract terms.
+- For options that are easy to confuse, make the difference explicit in both descriptions.
+- Follow the rules above. At most 25 words each. Don't start with the option's name."""
+    schema = {"type": "object", "properties": {n: TEXT for n in names}, "required": names}
+
+    def check(answer):
+        out = [{"name": n, "meaning": " ".join(answer[n].split())} for n in names]
+        if any(not o["meaning"] or len(o["meaning"]) > 400 for o in out):
+            raise ValueError("a description is empty or far too long")
+        return out
+
+    return ask_checked(teacher, prompt, schema, check, seed, 0.3, log)
+
+
+def variety(teacher, sentence, task, seed, log):
+    """How real inputs differ from each other, so practice text isn't all short, clean and alike."""
+    prompt = f"""A classifier will be used on real inputs. Describe how those inputs vary, so that test data can be made to look like them.
+
+Task: "{sentence}"
+One input is: {task['input_is']}, written by {task['written_by']}.
+
+- forms: 10 different ways an input can be written or put together (such as a blunt demand, a rambling story, a bare fragment, a forwarded note). They must suit this kind of input and must not hint at any particular answer.
+- imperfections: 6 ways real inputs of this kind are messy (such as no punctuation, typos, missing context, an unrelated aside).
+- details: 8 kinds of specific detail that often appear (such as an amount, a name, a time).
+- short_words, usual_words, long_words: the length in words of a short, an ordinary and a long input of this kind."""
+    number = {"type": "integer", "minimum": 1, "maximum": 400}
+    schema = obj(forms=listing(TEXT, 10, 10), imperfections=listing(TEXT, 6, 6), details=listing(TEXT, 8, 8), short_words=number, usual_words=number, long_words=number)
+
+    def check(v):
+        v["long_words"] = min(v["long_words"], 220)
+        v["usual_words"] = min(v["usual_words"], v["long_words"])
+        v["short_words"] = min(v["short_words"], v["usual_words"])
+        return v
+
+    return ask_checked(teacher, prompt, schema, check, seed, 0.6, log)
+
+
+def make_plan(teacher, sentence, seed=1, log=print):
+    first = draft(teacher, sentence, seed, log)
+    problems, task = review(teacher, sentence, first, seed + 1, log)
+    for i, q in enumerate(task["questions"]):
+        q["options"] = describe(teacher, sentence, task, q, seed + 10 + i, log)
+    task["variety"] = variety(teacher, sentence, task, seed + 20, log)
+    task["sentence"] = sentence
+    task["review"] = {"problems": problems, "first_draft": first}
+    return task
+
+
+def clarify(teacher, task, splits, seed, log):
+    """The teacher keeps disagreeing with itself: rewrite the rules and descriptions around the cases it split on."""
+    examples = "\n".join(f'- "{s["text"][:300]}" was answered {" and ".join(sorted(set(s["votes"])))} ({s["question"]})' for s in splits[:20])
+    prompt = f"""These are the rules for a classification task:
+Task: "{task['sentence']}"
+{questions_text(task)}
+Rules:
+{chr(10).join('- ' + r for r in task['rules'])}
+
+Different people following them gave different answers to these inputs:
+{examples}
+
+Rewrite the rules so that everyone would give the same answer to inputs like these. Keep them general: describe kinds of input, not these exact ones. Each rule names the answer to give. Stay true to the task."""
+    rules = ask_checked(teacher, prompt, obj(rules=listing(TEXT, 3, 10)), lambda a: a["rules"], seed, 0.3, log)
+    new = {**task, "rules": rules, "questions": [dict(q) for q in task["questions"]]}
+    for i, q in enumerate(new["questions"]):
+        q["options"] = describe(teacher, task["sentence"], new, q, seed + 1 + i, log)
+    return new
+
+
+def questions_text(task):
+    return "\n".join(f"Question ({q['id']}): {q['instructions']}\n" + "\n".join(f"- {o['name']}: {o['meaning']}" for o in q["options"]) for q in task["questions"])
