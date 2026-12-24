@@ -2,7 +2,7 @@
 
 **Describe a decision in one sentence. Get a small model that makes it on your own computer.**
 
-> **Status: early research.** There is no app to install yet. The first test worked: a 0.8B model trained only on teacher-written examples went from 83.3% to 91.4% on real, human-labelled messages.
+> **Status: early research.** There is no app to install yet. The first test worked: a 0.8B model trained only on teacher-written examples went from 83.3% to 91.4% on real, human-labelled messages. With a stronger teacher it averaged 94.2%.
 
 For example: "Sort support messages into billing, shipping or returns."
 

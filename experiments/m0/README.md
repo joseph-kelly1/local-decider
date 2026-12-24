@@ -40,6 +40,29 @@ The trained part is a 63 MB file on top of the base model.
 
 **Speed-up package:** `flash-linear-attention` works on V100s and cut time per example from 0.94 s to 0.64 s in a short test, with identical loss. It needs `triton==3.7.1` and a C compiler, and its first run is slow while it compiles. The ready-made `causal_conv1d` build doesn't support V100s. That step takes only about 6% of the time.
 
+## Does a stronger teacher help? Opus 5.6 against Gemma
+
+Same sentence, writing specs, amount of data, main training settings and exam. Only the teacher changed: `claude-opus-5-6` through a signed-in Claude Code, with tools off and low effort.
+
+| Correct on the human exam | Gemma (`gemma4:26b-a4b`) | Opus 5.6 |
+|---|---|---|
+| The teacher itself | 94.2% | **98.1%** |
+| Untrained small model with the teacher's descriptions | 83.3% | **89.3%** |
+| Trained on 300 examples (one seed) | 88.0% | **92.3%** |
+| Trained on about 1,180 examples (two seeds) | 91.4%, 90.8% | **93.7%, 94.7%** |
+| Messages written for the wrong option | 353 of 1,360 | 2 of 1,360 |
+| Time to write and label | 17 min | 3.5 min |
+| Cost at API list prices | none | about $14 |
+
+- **Opus made a better small model:** 3.1 points on average (95% interval: 1.6 to 4.7).
+- **300 Opus examples matched the full Gemma set:** 92.3% against an average of 91.1%, within the margin of error. The full Opus set added another 1.8 points.
+- **The hands-off score was too optimistic with Opus.** Its models matched the teacher on 99–100% of tuning examples but scored about 94% on real messages. With Gemma the gap was 2 to 3 points. Opus's practice messages are probably cleaner than real ones.
+- Labelling three times was most of the cost ($11.74 of $13.97), and the votes were unanimous on all but one kept message. One or two labels may be enough for a teacher this strong; not tested.
+- Claude rejects spaces in JSON field names, so `teacher.py` swaps them for underscores.
+- `compare.sh` runs the comparison. Turning off checkpointing gave the same loss in a short test, trained about a quarter faster and used 13.5 GB instead of about 4 to 5 GB.
+
+This is one task on a public dataset, which either teacher may have seen before.
+
 ## Running it without a GPU
 
 The trained model (1,177 examples) ran on 4 cores of a 2014 server CPU (Xeon E5-2699 v3) with the GPU hidden. Not yet tried on a real laptop.
