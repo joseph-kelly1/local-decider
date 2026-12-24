@@ -17,6 +17,7 @@
 | Untrained, option names only | 78.2% (±2.7) | 61% |
 | Untrained, with the teacher's descriptions | 83.3% (±2.4) | 48% |
 | Trained | pending | pending |
+| Teacher (`gemma4:26b-a4b`), for comparison | 94.2% (±1.5) | not measured |
 
 `nohead.py` confirms the loaded model has no text output layer and can't generate text.
 

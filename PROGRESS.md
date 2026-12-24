@@ -7,7 +7,10 @@ Newest first.
 - **M0 started.** Testing the full loop on 30 bank-message categories, scored on 900 human-labelled messages.
   - Untrained 0.8B model: 78.2%. With the teacher's option descriptions: 83.3%.
   - Confirmed the model has no text output layer.
-  - The teacher wrote 1,360 practice messages in about 8 minutes on two V100s. Labelling each one three times is under way.
+  - The teacher wrote 1,360 practice messages in about 7 minutes and labelled each one three times in about 10 minutes, on two V100s.
+  - The teacher itself scores 94.2% on the human exam, so its labels are good enough to learn from.
+  - Blind relabelling corrected 353 of the 1,360 messages. In about a third of the 20-message batches the teacher lost its place and wrote messages for the wrong category. **Relabelling is essential, not optional.**
+  - The first training attempt ran out of memory on a 16 GB GPU. Batch size 2 with checkpointing uses about 4 GB.
 - **Teacher chosen.** Compared five local models. `gemma4:26b-a4b` tied on labelling and was about five times faster than `gpt-oss:120b` on our hardware.
 - **Design settled.** Fully local, hands-off, account sign-in, and a decision layer instead of a text layer.
 - **First spec written.**
