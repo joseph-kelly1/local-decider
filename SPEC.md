@@ -362,7 +362,6 @@ Images or audio, web browsing or game control, reinforcement learning, multi-GPU
 ## Still open
 
 - Final name
-- Licence for this project (suggested: Apache-2.0, matching Kev)
 - Demo dataset, chosen in M0
 - OpenAI's position on classifiers trained through ChatGPT plan sign-in
 - Anthropic's and Google's positions on unattended example writing through a personal plan

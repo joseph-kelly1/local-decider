@@ -34,3 +34,9 @@ After cloning, turn on the check that blocks secrets and personal details from b
 ```bash
 git config core.hooksPath .githooks
 ```
+
+## Licence
+
+Copyright 2026 joseph-kelly1. Licensed under the [Apache License 2.0](LICENSE).
+
+The experiments download other projects and datasets, which keep their own licences: [Kev](https://github.com/jaredpalmer/kev) (Apache-2.0) and [CLINC150](https://github.com/clinc/oos-eval) (CC BY 3.0).

@@ -4,6 +4,7 @@ Newest first.
 
 ## 2026-12-24
 
+- **Licence added:** Apache-2.0.
 - **M0 started.** Testing the full loop on 30 bank-message categories, scored on 900 human-labelled messages.
   - Untrained 0.8B model: 78.2%. With the teacher's option descriptions: 83.3%.
   - Confirmed the model has no text output layer.
