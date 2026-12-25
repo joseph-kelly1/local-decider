@@ -24,7 +24,7 @@ def run(name):
         code, said = 1, (error.stdout or b"").decode("utf-8", "replace") + "\ntook too long"
     if code:
         print(f"FAILED {name}\n{said}", flush=True)
-    return code, name, time.time() - start, "skipped" in said
+    return code, name, time.time() - start, "(skipped=" in said
 
 
 names = [n for n in every(unittest.defaultTestLoader.loadTestsFromNames(f"tests.{os.path.basename(p)[:-3]}" for p in sorted(glob.glob("tests/test_*.py")))) if (sys.argv[1:] or [""])[0] in n]

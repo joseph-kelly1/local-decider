@@ -1,6 +1,6 @@
 """Checks on the real engine, without a graphics card. Not part of the ordinary tests: it needs the engine and the small model.
     local-decider setup; <engine's python> tests/engine_check.py [name of one check]"""
-import json, os, shutil, signal, subprocess, sys, tempfile, time
+import json, os, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 HERE = Path(__file__).parent; sys.path.insert(0, str(HERE.parent)); os.environ["CUDA_VISIBLE_DEVICES"] = ""
 from local_decider import engine_worker as w      # noqa: E402
@@ -28,7 +28,7 @@ def stopped_training_ends_the_same():
         run = lambda: subprocess.Popen([sys.executable, w.__file__, "train", a], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         p = run()
         for line in p.stdout:
-            if stop and line.startswith("step 2/"): p.send_signal(signal.SIGKILL)
+            if stop and line.startswith("step 2/"): p.kill()
         p.wait()
         if stop:
             p = run(); out = p.stdout.read(); assert "continuing at step" in out and p.wait() == 0, out

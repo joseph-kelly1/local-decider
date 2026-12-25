@@ -1,0 +1,23 @@
+name: engine and sign-in programs
+on:
+  workflow_dispatch:
+  push:
+    paths: [local_decider/engine.py, local_decider/engine_worker.py, local_decider/accounts.py, local_decider/system.py, tests/system_check.py, .github/workflows/system.yml]
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        what: [engine, programs]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install uv
+      - run: python tests/system_check.py ${{ matrix.what }}

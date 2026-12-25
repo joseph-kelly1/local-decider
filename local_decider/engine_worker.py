@@ -286,7 +286,10 @@ def train(a):
         order = random.Random(f"{a['seed']}/{epoch}").sample(range(len(records)), len(records))[at * BATCH:(at + 1) * BATCH]
         rng = random.Random(f"{a['seed']}/{n}")
         loss = trainer.step([prepared(model, records[i], rng, a["most_options"]) for i in order], a["rate"] * min((n + 1) / (.1 * steps), (steps - n) / (.9 * steps)))
-        print(f"step {n + 1}/{steps} loss {loss:.4f} seconds {before + time.time() - start:.0f}", flush=True)
+        try:
+            print(f"step {n + 1}/{steps} loss {loss:.4f} seconds {before + time.time() - start:.0f}", flush=True)
+        except OSError:     # nobody is listening any more: the program that started this one was killed
+            asked.append(1)
         if (time.time() - kept > a["save_every"] or asked) and n + 1 < steps:
             torch.save({"net": model.net.state_dict(), "opt": trainer.opt.state_dict(), "scaler": trainer.scaler.state_dict(), "rng": torch.get_rng_state(),
                         "cuda": torch.cuda.get_rng_state() if a["device"] == "cuda" else None, "step": n + 1, "seconds": before + time.time() - start, "room": trainer.room, "redo": trainer.redo}, saved + ".part")
