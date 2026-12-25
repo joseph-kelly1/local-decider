@@ -27,6 +27,7 @@ def refused(work, kind, words):
 
 def main():
     subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
+    subprocess.run(["ssh-keygen", "-R", f"[127.0.0.1]:{PORT}"], capture_output=True)       # the container of an earlier check
     sh("docker", "run", "-d", "--name", NAME, "--cpus", "8", "-p", f"127.0.0.1:{PORT}:22", "python:3.12-slim-bookworm", "sh", "-c",
        "apt-get update -qq && apt-get install -qq -y openssh-server curl procps >/dev/null && useradd -m -s /bin/bash sam && echo 'sam:" + WORD + "' | chpasswd && mkdir -p /run/sshd && exec /usr/sbin/sshd -D")
     there = remote.Remote(f"sam@127.0.0.1:{PORT}", "try")

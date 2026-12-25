@@ -133,9 +133,11 @@ class Remote:
         return done.stdout.decode(errors="replace")
 
     def explain(self, said):
+        name = self.host.split("@")[-1]
+        name = f'"[{name}]:{self.port}"' if self.port else name
         for sign, meaning in (("Permission denied", f"{self.host} asks for a password. Type it below."),
                               ("Could not resolve", f"There is no computer called {self.host.split('@')[-1]} on your network."),
-                              ("HOST IDENTIFICATION HAS CHANGED", f"{self.host} isn't the same computer as last time, so the connection was refused. If you reinstalled it, remove its old entry with: ssh-keygen -R {self.host.split('@')[-1]}"),
+                              ("HOST IDENTIFICATION HAS CHANGED", f"{self.host} isn't the same computer as last time, so the connection was refused. If you reinstalled it, remove its old entry with: ssh-keygen -R {name}"),
                               ("Connection refused", f"{self.host} is on, but doesn't accept logins. Turn on its SSH server."),
                               ("timed out", f"{self.host} doesn't answer. Is it on?"), ("No route", f"{self.host} can't be reached. Is it on?")):
             if sign.lower() in said.lower():

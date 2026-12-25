@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: ["try-*"]
-    paths: [local_decider/pages/**, tests/pages_check.py, .github/workflows/pages.yml]
+    paths: [local_decider/pages/**, local_decider/web.py, local_decider/machine.py, tests/pages_check.py, .github/workflows/pages.yml]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -24,7 +24,7 @@ jobs:
           python-version: "3.12"
       - run: pip install playwright && playwright install --with-deps ${{ matrix.browser }}
       - run: python tests/pages_check.py ${{ matrix.browser }} pictures
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         if: always()
         with:
           name: ${{ matrix.browser }}

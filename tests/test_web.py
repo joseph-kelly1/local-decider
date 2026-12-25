@@ -194,7 +194,7 @@ class Parts(unittest.TestCase):
         pc = {"name": "pc", "system": "Linux", "chip": "x86_64", "cards": [], "other_card": "", "memory": 16, "memory_free": 9, "cpu": "X", "cores": 8, "disk_free": 100, "engine": False}
         card = lambda gb: [{"name": "RTX", "total": gb, "free": gb}]
         for change, level, size in (({}, "slow", "base"), ({"cards": card(12)}, "good", "large"), ({"cards": card(4)}, "good", "base"), ({"cards": card(2)}, "slow", "base"), ({"disk_free": 3}, "no", "base"),
-                                    ({"memory": 2}, "no", "base"), ({"system": "Darwin"}, "no", "base"), ({"system": "Darwin", "chip": "arm64"}, "slow", "base"), ({"other_card": "AMD"}, "slow", "base")):
+                                    ({"memory": 2}, "no", "base"), ({"memory": 0}, "slow", "base"), ({"system": "Darwin"}, "no", "base"), ({"system": "Darwin", "chip": "arm64"}, "slow", "base"), ({"other_card": "AMD"}, "slow", "base")):
             got = machine.judge({**pc, **change})
             self.assertEqual((got["level"], got["size"]), (level, size), change)
         self.assertEqual(machine.judge({**pc, "cards": card(12)}, {"gpu_gb": 4})["size"], "base")

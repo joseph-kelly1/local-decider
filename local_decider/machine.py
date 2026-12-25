@@ -36,10 +36,10 @@ def _windows():
 
 
 def _mac():
-    pages = _said("vm_stat")
+    pages = _said("/usr/bin/vm_stat")
     size = int(_first(r"page size of (\d+)", pages) or 4096)
     free = sum(int(_first(r"^Pages %s:\s+(\d+)" % k, pages) or 0) for k in ("free", "inactive", "speculative", "purgeable"))
-    return int(_said("sysctl", "-n", "hw.memsize") or 0) / 2**30, free * size / 2**30, _said("sysctl", "-n", "machdep.cpu.brand_string"), "Apple" if platform.machine() == "arm64" else ""
+    return int(_said("/usr/sbin/sysctl", "-n", "hw.memsize") or 0) / 2**30, free * size / 2**30, _said("/usr/sbin/sysctl", "-n", "machdep.cpu.brand_string"), "Apple" if platform.machine() == "arm64" else ""
 
 
 def look(folder):
@@ -92,7 +92,8 @@ def judge(found, limits=None):
     need = (0 if found["engine"] else 9 if best else 2) + ((6 if minutes < 10 else 12) if size == "large" else 5)       # long trainings keep a safety copy, and replace it
     rows = [{"name": "Graphics card", "level": "good" if card and size == "large" else "ok",
              "text": f"{f'{len(many)} × ' if len(many) > 1 else ''}{best['name']}, {best['total']:.0f} GB{' each' if len(many) > 1 else ''}" if best else f"{found['other_card']} graphics can't be used for this yet" if found["other_card"] else "None that can be used"},
-            {"name": "Memory", "level": "good" if found["memory"] >= 7.5 else "ok" if found["memory"] >= 3.7 else "no", "text": f"{found['memory']:.0f} GB, {found['memory_free']:.0f} GB free"},
+            {"name": "Memory", "level": "good" if found["memory"] >= 7.5 else "ok" if found["memory"] >= 3.7 or not found["memory"] else "no",
+             "text": f"{found['memory']:.0f} GB, {found['memory_free']:.0f} GB free" if found["memory"] else "Couldn't be measured. Training needs at least 4 GB"},
             {"name": "Processor", "level": "good" if card or found["cores"] >= 8 else "ok", "text": (f"{found['cpu']}, " if found["cpu"] else "") + f"{found['cores']} cores"},
             {"name": "Disk", "level": "good" if found["disk_free"] >= need else "no", "text": f"{found['disk_free']:.0f} GB free, needs about {need} GB"}]
     wrong = [r for r in rows if r["level"] == "no"]
@@ -107,7 +108,7 @@ def judge(found, limits=None):
     else:
         level, title, text = "slow", "This computer can do it, slowly", f"Without a graphics card it can use, the processor trains the smaller, slightly less accurate model. That should take {about(minutes)}."
     return {"level": level, "title": title, "text": text, "rows": rows, "size": size, "minutes": minutes, "name": found["name"], "cores": found["cores"], "usual_cores": found["cores"] if card else usual_cores(found["cores"]),
-            "ram": None if card else {"least": RAM[0], "plenty": min(RAM[1], max(RAM[0], int(found["memory"]))), "total": round(found["memory"])},
+            "ram": None if card or not found["memory"] else {"least": RAM[0], "plenty": min(RAM[1], max(RAM[0], int(found["memory"]))), "total": round(found["memory"])},
             "gpu": {"total": round(best["total"]), "least": NEEDS[size][0], "plenty": NEEDS[size][1]} if card else None}
 
 
