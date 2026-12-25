@@ -291,6 +291,18 @@ class PartsTest(unittest.TestCase):
         task = plan.put_back_lost(Teacher(), "s", first, {"questions": [question("merged")]}, 0, print)
         self.assertEqual([q["id"] for q in task["questions"]], ["angry_topic", "angry"])
 
+    def test_review_cannot_lose_an_option_the_sentence_spells_out(self):
+        names = lambda t: [o["name"] for o in t["questions"][0]["options"]]
+        first = self.task("choice", "person", "place", "number")
+        said = "Is a question asking for a person, a place or a number?"
+        lost = self.task("choice", "person", "place")
+        lost["questions"][0]["options"][0]["meaning"] = "reworded"
+        t = plan.tidy(lost, said, first)
+        self.assertEqual(names(t), ["person", "place", "number"])
+        self.assertEqual(t["questions"][0]["options"][0]["meaning"], "reworded")
+        self.assertEqual(names(plan.tidy(self.task("choice", "human", "place", "number"), said, first)), ["person", "place", "number"])
+        self.assertEqual(names(plan.tidy(self.task("choice", "human", "place"), "Sort my questions", first)), ["human", "place"])     # not spelled out: the review decides
+
     def test_review_cannot_turn_a_scale_into_options(self):
         t = plan.tidy(self.task("choice", "low", "mid", "high"), "Rate it", self.task("scale", "a", "b", "c"))
         self.assertEqual(t["questions"][0]["type"], "scale")

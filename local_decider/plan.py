@@ -77,12 +77,23 @@ def in_sentence(name, sentence):
     return all(stem(w) in said for w in re.findall(r"[^\W_]+", name))
 
 
+def put_back_options(q, first, sentence):
+    """When the first draft held exactly the options the sentence spells out, a review may reword what they mean, not drop or rename one."""
+    was = [f for f in (first or {"questions": []})["questions"] if f["id"] == q["id"] and f["type"] == q["type"] == "choice"]
+    if not was or not all(in_sentence(o["name"], sentence) for o in was[0]["options"]):
+        return
+    now = {o["name"].lower(): o for o in q["options"]}
+    if any(o["name"].lower() not in now for o in was[0]["options"]):
+        q["options"] = [now.get(o["name"].lower(), dict(o)) for o in was[0]["options"]]
+
+
 def tidy(task, sentence, first=None):
     """Structure the teacher tends to get wrong, settled by code: no catch-all on a list the sentence spells out or on a
-    yes/no question, and a review may not turn a scale into unordered options."""
+    yes/no question, and a review may not turn a scale into unordered options or lose an option the sentence spells out."""
     before = {frozenset(o["name"].lower() for o in q["options"]): q["type"] for q in (first or {"questions": []})["questions"]}
     was_scale = [q for q in (first or {"questions": []})["questions"] if q["type"] == "scale"]
     for q in task["questions"]:
+        put_back_options(q, first, sentence)
         named = [o for o in q["options"] if o["name"].lower() not in CATCH_ALL]
         extra = [o["name"].lower() for o in q["options"] if o not in named]
         if q["type"] == "choice":
@@ -186,7 +197,7 @@ def variety(teacher, sentence, task, seed, log):
 Task: "{sentence}"
 One input is: {task['input_is']}, written by {task['written_by']}.
 
-- forms: 10 different ways an input can be written or put together (such as a blunt demand, a rambling story, a bare fragment, a forwarded note). They must suit this kind of input and must not hint at any particular answer.
+- forms: 10 different ways an input can be written or put together (such as a blunt demand, a rambling story, a bare fragment, a forwarded note). Every one of them is still a whole input of this kind (a review stays a review, a question stays a question). They must not hint at any particular answer.
 - imperfections: 6 ways real inputs of this kind are messy (such as no punctuation, typos, missing context, an unrelated aside).
 - details: 8 kinds of specific detail that often appear (such as an amount, a name, a time).
 - short_words, usual_words, long_words: the length in words of a short, an ordinary and a long input of this kind."""

@@ -25,3 +25,10 @@ used = {json.loads(l)["text"].split("\n\nQuestion: ")[0] for l in open(D.parents
 rows = [r for r in csv.DictReader(open(D.parents[2] / "m2/data/cosmos.csv", encoding="utf-8")) if " ".join(r["context"].split()) not in {" ".join(u.split()) for u in used}] if used else []
 out = [{"text": f"{r['context']}\n\nQuestion: {r['question']}", "options": [r[f"answer{i}"] for i in range(4)], "label": r[f"answer{r['label']}"]} for r in rows]
 R.shuffle(out); save("stories", [r for r in out if len(set(r["options"])) == 4][:600])
+# TREC question classification (Li and Roth, 2002): what kind of answer does a question want?
+KIND = {"HUM": "person", "LOC": "place", "NUM": "number", "DESC": "description", "ABBR": "abbreviation", "ENTY": "thing"}
+def joined(t):       # the archive has a space before every sign
+    for a, b in ((" ?", "?"), (" ,", ","), (" .", "."), (" '", "'"), ("`` ", '"'), (" ''", '"')): t = t.replace(a, b)
+    return t.strip()
+rows = [l.split(" ", 1) for l in open(D / "trec/train_5500.label", encoding="latin-1")]
+save("asks", pick([(joined(clean(t)), KIND[k.split(":")[0]]) for k, t in rows], 100))

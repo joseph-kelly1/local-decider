@@ -1,7 +1,7 @@
 """The few questions the person is asked before a run. Everything after them needs nobody."""
 import re
 
-from .plan import TEXT, listing, obj
+from .plan import TEXT, in_sentence, listing, obj
 from .teacher import ask_checked
 
 FEWEST, MOST = 3, 6
@@ -18,7 +18,7 @@ The model reads one input and always gives exactly one answer from a fixed list.
 
 What to ask, most important first:
 1. "possible answers", only if they are open: which answers should it choose between? Then each suggested answer is a complete list, such as "refund, delivery, product question, complaint".
-2. "close call". This is the most useful kind, so ask 3 of these, each about a different difficulty. Think of a realistic input that many people would sort differently, where the sentence doesn't settle it. Quote it in the question and ask which answer it should get. The suggested answers are answers the model can give. Never use an input that nearly everybody would answer the same way.
+2. "close call". This is the most useful kind, so ask 3 of these, each about a different difficulty. Think of a realistic input that many people would sort differently, where the sentence doesn't settle it. It is a whole input of the kind the sentence describes, the way it would really arrive: for a sentence about emails a line from an email, for one about reviews a review, never a single word or name. Quote it in the question and ask which answer it should get. The suggested answers are answers the model can give. Never use an input that nearly everybody would answer the same way.
 3. "source of the inputs": where the inputs come from and who writes them, if it isn't clear from the sentence. The suggested answers are different real places or people.
 4. "only they know": something that the decision depends on and only this person knows, such as their own situation, policy or taste. Make it specific to this decision.
 5. "fits no answer", only if the sentence names the possible answers and many inputs would fit none of them: which of the answers should those get, or should there be an extra answer "other"?
@@ -26,7 +26,9 @@ What to ask, most important first:
 
 Leave out every question that the sentence already settles, whose answer is obvious, or whose answer would change nothing. Don't ask how the model is built, trained, tested or used in software, and don't ask for examples.
 
-First say where the possible answers come from:
+First write three whole inputs that this model would really receive (inputs), each at most 40 words. If the sentence sorts questions, each is a complete question; if it sorts emails, each is a line from an email. The inputs you quote later look like these.
+
+Then say where the possible answers come from (answers_are):
 - "named": the sentence lists them.
 - "yes_no": the sentence asks whether something is so, or to flag, spot or detect something. The answers are yes and no.
 - "open": neither, so somebody still has to choose them. A rating without named levels is "open".
@@ -45,13 +47,15 @@ For each question:
         for q in answer["ask"]:
             if q["about"] in pointless:
                 continue
+            if q["about"] == "possible answers" and all(in_sentence(a, sentence) for a in re.split(r",|/|\bor\b|\band\b", q["answers"][0]) if a.strip()):
+                continue        # the sentence lists them already
             q = {"question": " ".join(q["question"].split()), "why": " ".join(q["why"].split()), "answers": list(dict.fromkeys(" ".join(a.split()) for a in q["answers"] if a.strip()))}
             if q["question"] and len(q["answers"]) >= 2 and q["question"].lower() not in seen:
                 seen.add(q["question"].lower())
                 out.append(q)
         return out
 
-    schema = obj(answers_are={"type": "string", "enum": ["named", "yes_no", "open"]}, ask=listing(item, FEWEST, MOST))
+    schema = obj(inputs=listing({**TEXT, "maxLength": 400}, 3, 3), answers_are={"type": "string", "enum": ["named", "yes_no", "open"]}, ask=listing(item, FEWEST, MOST))
     asked = ask_checked(teacher, prompt, schema, check, seed, 0.3, log, tries=3, otherwise=[])     # the run can go on without questions
     return drop_useless(teacher, sentence, asked, seed + 1, log) if asked else []
 
