@@ -57,7 +57,7 @@ A finished model runs without a GPU or an internet connection.
 |---|---|
 | M0: prove a small model improves from teacher-written examples | **Done: 83.3% → 91.4%** ([details](experiments/m0/README.md)) |
 | M1: command-line version | **Works with Ollama** ([results](experiments/m1/README.md)) |
-| M2: check reported scores against human labels | Started: 8 tasks checked ([changing options](experiments/m2/README.md), [engines and real examples](experiments/engines/README.md), [new tests](experiments/deberta/README.md)) |
+| M2: check reported scores against human labels | Started: 9 tasks checked ([changing options](experiments/m2/README.md), [engines and real examples](experiments/engines/README.md), [new tests](experiments/deberta/README.md)) |
 | M3: account sign-in and browser interface | Built; the sign-in still has to be tried with real accounts |
 | M4: installer and first release | Not started |
 

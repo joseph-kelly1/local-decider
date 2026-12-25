@@ -118,7 +118,7 @@ If the program is already signed in, nothing has to be done. If it is missing, t
 - Give it whole jobs, such as "write 10 examples for this task". Turn off its tools where it allows that, start it in an empty folder, and check every answer against our own schema.
 - When the plan's limit is reached, wait and carry on by itself.
 
-**One model or two.** One model can do everything. Or a stronger **lead** asks the user the questions, plans, writes the rules, picks the datasets, settles every example the other one isn't sure of, and checks 40 of the sure ones. The cheaper **helper** writes the examples and labels them. If the two agree on fewer than 9 of 10, the lead labels everything itself. A quick run takes about 270 requests in all.
+**One model or two.** One model can do everything. Or a stronger **lead** asks the user the questions, plans, writes the rules, picks the datasets, settles every example the other one isn't sure of, and checks 40 of the sure ones. The cheaper **helper** writes the examples and labels them. If the two agree on fewer than 9 of 10, the lead labels everything itself. In a quick run with two local models the lead got 42 requests and the helper 274.
 
 **Later:** OpenRouter, Hugging Face and plain API keys. A spending limit comes with them, because only those cost money per request.
 

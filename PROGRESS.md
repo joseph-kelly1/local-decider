@@ -4,26 +4,30 @@ Newest first.
 
 ## 2026-12-25
 
-- **The app opens in the browser.** `local-decider` shows one step per page: the computer, the teacher, the sentence, the questions, the training and the result. It is built and checked with stand-ins and with one real training; a complete run with a real teacher through these pages is still to come.
+- **The app opens in the browser.** `local-decider` shows one step per page: the computer, the teacher, the sentence, the questions, the training and the result. A complete run with Gemma through these pages took 23 minutes.
+  - **The first complete run found a bad fault: Gemma's check of its own plan dropped an answer that the sentence asked for** ("a number"), so the model could never have given it. The app now puts such answers back; 15 more plans for 5 sentences kept them all.
+  - Checked on 586 questions labelled by people, that model gets **78.5%** right. Untrained it was 50.2%, and Gemma itself gets 83.3%. Its own score was 87%.
   - Training carries on when the page or the app is closed, and continues after a restart. It can be paused.
   - The person can limit how much graphics memory, memory and processor it may use.
-  - It can train on another computer over SSH, with a password or a key. Checked against a container and from Mac to Mac; not yet with a graphics card or a real second machine.
+  - It can train on another computer over SSH, with a password or a key. Checked from Mac to Mac and against containers on our server, one of them with graphics cards and its own Ollama, where a complete run took 18 minutes. Not yet checked with a real second machine.
 - **It runs on macOS and Windows too.** Checked on GitHub's machines: every ordinary test, a complete run with a small real training that is paused, continued and survives the app being killed (only the teacher is a stand-in), and the pages in Safari's, Firefox's and Chrome's engines.
   - **A Mac trains on its processor.** Its own graphics gave wrong scores with this model and then hung, so they aren't used.
   - Macs with an Intel chip can't train at all, because PyTorch dropped them. They can use another computer.
   - Not tested: an NVIDIA card on Windows, and any of this on a real laptop.
   - These checks found real faults. The worst: training from the browser failed whenever the app's Python was another version than the engine's.
 - **Claude, ChatGPT and Google accounts can be the teacher,** through each provider's own program. The app never sees a password or login. A strong model can lead while a cheaper one writes. The programs install and reach their sign-in pages on all three systems. **Nobody has signed in with a real account yet.**
+  - Tried with two local models on spam comments: the strong one (`qwen3.8:27b`) got 42 requests and the cheaper one (Gemma) 274. The result was 94.5% on 560 comments labelled by people, level with Gemma alone (93.3%).
 - **The app looks for real examples in public datasets by itself.** It keeps only open licences, lists its sources, removes personal details, and lets the teacher label what it finds. Checked on people's labels, one run each:
 
   | | Everything written by Gemma | With real examples found online |
   |---|---|---|
   | Complaints, 9 topics | 64.8% | **68.9%** |
   | YouTube comments: spam or not | 93.3% | 94.3% |
+  | What a question asks for, 6 answers | 77.5% | 78.5% |
 
-  - In both, the examples found include other parts of the collection that the exam comes from, never the exam's own texts. That is as good as a search can get.
+  - In the first two, the examples found include other parts of the collection that the exam comes from, never the exam's own texts. That is as good as a search can get.
   - **Without that collection, real examples made the spam model worse: 87.5%.** There were many real comments that weren't spam and few that were, so the model partly learned that real-looking means not spam. Politeness lost a little in the same way (0.28 to 0.25).
-  - **So the app now uses real examples only if nearly every answer has enough of them.** Otherwise Gemma writes everything. We chose that rule after seeing these results, so it still needs a test on new tasks.
+  - **So the app now uses real examples only if nearly every answer has enough of them.** Otherwise Gemma writes everything. We chose that rule after seeing these results. On the first new task, the questions in the table, it let the real examples in and they made no real difference.
   - **The app's own score is still too high on complaints:** 91%. It measures agreement with Gemma, and Gemma itself is right on only 76% of them.
 
 - **DeBERTa replaced Kev as the engine.** Checked on four new sets labelled by people ([details](experiments/deberta/README.md)):
