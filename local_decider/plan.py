@@ -27,7 +27,7 @@ QUESTION = obj(id=TEXT, type={"type": "string", "enum": ["yes_no", "choice", "sc
 TASK = obj(title=TEXT, input_is=TEXT, written_by=TEXT, questions=listing(QUESTION, 1, 3), rules=listing(TEXT, 3, 8), assumptions=listing(TEXT, 1, 6))
 
 GUIDE = """How to fill it in:
-- input_is: what one input is, in a few words, such as "an email sent to a shop's support address". written_by: who or what produces it.
+- input_is: what one input is, in a few words, such as "an email sent to a shop's support address". Keep to the sentence's own word for it and never widen it with "or": a "question" is a question that people ask, not "a question or prompt", and a "review" isn't "a review or comment". written_by: the people who most likely write it, such as "customers of an online shop" or "people who look something up". Always make a guess; "a user", "a system" or "unspecified" says nothing.
 - questions: use ONE question unless the sentence clearly asks for separate decisions, such as a topic and also whether the writer is upset. Then give each decision its own question; never combine two decisions into options like "billing, upset". Never more than three.
 - type: "yes_no" for a yes/no decision, "choice" to pick one of several options, "scale" for an ordered rating.
 - instructions: the question itself, short and direct, such as "Which team should handle this message?"
@@ -42,12 +42,14 @@ GUIDE = """How to fill it in:
 def check_task(task):
     ids = set()
     for q in task["questions"]:
+        for name in [o["name"] for o in q["options"] if re.match(r"an? \w", o["name"], re.I)]:       # "a person" is called "person", in the rules too
+            task["rules"] = [re.sub(rf"(['\"]){re.escape(name)}\1", lambda m: m[1] + name.split(None, 1)[1] + m[1], r) for r in task.get("rules", [])]
         q["id"] = "_".join(q["id"].lower().split()) or "answer"
         if q["id"] in ids:
             raise ValueError(f"two questions are called {q['id']}")
         ids.add(q["id"])
         for o in q["options"]:
-            o["name"], o["meaning"] = " ".join(o["name"].split()), " ".join(o["meaning"].split())
+            o["name"], o["meaning"] = re.sub(r"^an? (?=\w)", "", " ".join(o["name"].split()), flags=re.I), " ".join(o["meaning"].split())
         if q["type"] == "yes_no":
             by_name = {o["name"].lower(): {**o, "name": o["name"].lower()} for o in q["options"]}
             if set(by_name) != {"yes", "no"}:
@@ -77,6 +79,12 @@ def in_sentence(name, sentence):
     return all(stem(w) in said for w in re.findall(r"[^\W_]+", name))
 
 
+def typed(sentence):
+    """Only what the person typed themself: the sentence and their answers, without the questions they were asked."""
+    first, *answers = sentence.split("\n- ")
+    return "\n".join([first] + [a.rpartition(" Answer: ")[2] for a in answers])
+
+
 def put_back_options(q, first, sentence):
     """When the first draft held exactly the options the sentence spells out, a review may reword what they mean, not drop or rename one."""
     was = [f for f in (first or {"questions": []})["questions"] if f["id"] == q["id"] and f["type"] == q["type"] == "choice"]
@@ -90,6 +98,7 @@ def put_back_options(q, first, sentence):
 def tidy(task, sentence, first=None):
     """Structure the teacher tends to get wrong, settled by code: no catch-all on a list the sentence spells out or on a
     yes/no question, and a review may not turn a scale into unordered options or lose an option the sentence spells out."""
+    sentence = typed(sentence)
     before = {frozenset(o["name"].lower() for o in q["options"]): q["type"] for q in (first or {"questions": []})["questions"]}
     was_scale = [q for q in (first or {"questions": []})["questions"] if q["type"] == "scale"]
     for q in task["questions"]:

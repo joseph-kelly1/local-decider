@@ -273,6 +273,19 @@ class PartsTest(unittest.TestCase):
         t = plan.tidy(self.task("choice", "billing", "returns", "other"), "Sort into billing, returns or other")
         self.assertEqual(len(t["questions"][0]["options"]), 3)
 
+    def test_words_of_a_question_are_not_the_persons_own(self):
+        names = lambda t: [o["name"] for o in t["questions"][0]["options"]]
+        asked = "Sort into billing or returns" + "\n\nThey then answered:\n- What about sending money to others? Answer: "
+        self.assertEqual(names(plan.tidy(self.task("choice", "billing", "returns", "other"), asked + "billing")), ["billing", "returns"])
+        self.assertEqual(names(plan.tidy(self.task("choice", "billing", "returns", "other"), asked + "that is other")), ["billing", "returns", "other"])
+
+    def test_articles_are_not_part_of_a_name(self):
+        t = self.task("choice", "a person", "an animal", "the Beatles")
+        t["rules"] = ["Pets are 'an animal'.", "A person's pet is \"an animal\"."]
+        t = plan.check_task(t)
+        self.assertEqual([o["name"] for o in t["questions"][0]["options"]], ["person", "animal", "the Beatles"])
+        self.assertEqual(t["rules"], ["Pets are 'animal'.", "A person's pet is \"animal\"."])
+
     def test_impossible_rules_are_dropped(self):
         t = self.task("choice", "music", "news")
         t["rules"] = ["If a command fits multiple categories, assign all that apply.", "If it fits no category, assign it to other.", "If no category fits, use 'other'.",
