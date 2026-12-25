@@ -285,14 +285,15 @@ class Run:
         return self.no_giveaway(kept, counts, fair)
 
     def no_giveaway(self, kept, counts, fair):
-        """If only some answers had real examples, "sounds real" would give those answers away. So with too few answers covered,
-        use none; with gaps, leave room for written examples of every answer."""
+        """If only some answers had real examples, "sounds real" would give those answers away. In our tests that made models worse
+        (experiments/found). So real examples are used only if at most a quarter of the answers lack them, which with two or three
+        answers means none; then leave room for written examples of every answer."""
         names = examples.names(self.task["questions"][0])
         covered = [n for n in names if counts.get(n, 0) >= .4 * fair]
         if len(covered) == len(names):
             return kept
-        if len(covered) < len(names) / 2:
-            self.p.log(f"  real examples turned up for only {len(covered)} of {len(names)} answers; that would mislead the model, so the teacher writes them all")
+        if len(names) - len(covered) > len(names) // 4:
+            self.p.log(f"  enough real examples turned up for only {len(covered)} of {len(names)} answers; that would mislead the model, so the teacher writes them all")
             return []
         out, used = [], {}
         for r in kept:

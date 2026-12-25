@@ -22,7 +22,8 @@ Newest first.
   | YouTube comments: spam or not | 93.3% | 94.3% |
 
   - In both, the examples found include other parts of the collection that the exam comes from, never the exam's own texts. That is as good as a search can get.
-  - With an earlier version of the search and that collection kept out, results were a little worse than without any search: 90.2% on comments. This is being measured again.
+  - **Without that collection, real examples made the spam model worse: 87.5%.** There were many real comments that weren't spam and few that were, so the model partly learned that real-looking means not spam. Politeness lost a little in the same way (0.28 to 0.25).
+  - **So the app now uses real examples only if nearly every answer has enough of them.** Otherwise Gemma writes everything. We chose that rule after seeing these results, so it still needs a test on new tasks.
   - **The app's own score is still too high on complaints:** 91%. It measures agreement with Gemma, and Gemma itself is right on only 76% of them.
 
 - **DeBERTa replaced Kev as the engine.** Checked on four new sets labelled by people ([details](experiments/deberta/README.md)):

@@ -131,25 +131,26 @@ class RunTest(unittest.TestCase):
 
     def test_real_examples_are_used_and_gaps_are_written(self):
         rng = random.Random(1)
-        texts = [{"text": " ".join(rng.choices(WORDS, k=9)) + f" about-{n}"} for _ in range(70) for n in ("red", "green", "none of these")]
-        card = self.with_real("real", "choice", texts)
+        texts = [{"text": " ".join(rng.choices(WORDS, k=9)) + f" about-{n}"} for _ in range(40) for n in ("red", "green", "pink", "grey", "teal", "gold", "none of these")]
+        card = self.with_real("real", "many", texts)
         folder, rows = start("sort", name="real"), {}
         for s in examples.SETS:
             rows[s] = store.read_lines(folder / f"{s}.rows.jsonl")
             real = [r for r in rows[s] if "source" in r]
             self.assertGreater(len(real), len(rows[s]) / 3)
             self.assertLess(sum("none of these" in r["text"] for r in real), 4)        # the stand-in teacher errs now and then
-            self.assertGreater(sum("about-blue" in r["text"] for r in rows[s] if "source" not in r), 5)
+            self.assertGreater(sum("about-blue" in r["text"] for r in rows[s] if "source" not in r), 1)
         everything = [r["text"] for s in rows.values() for r in s]
         self.assertEqual(len(everything), len(set(everything)))
         self.assertEqual(card["sources"][0]["id"], "someone/set")
         self.assertIn("someone/set", (folder / "scorecard.md").read_text())
         self.assertIn("same licence", (folder / "scorecard.md").read_text())
 
-    def test_real_examples_for_one_answer_only_are_not_used(self):
-        texts = [{"text": " ".join(random.Random(i).choices(WORDS, k=9)) + " about-red"} for i in range(150)]
-        card = self.with_real("one", "choice", texts, split=0)
-        self.assertEqual((card["sources"], sum(card["real"].values())), ([], 0))
+    def test_real_examples_that_leave_out_an_answer_are_not_used(self):
+        for name, colours in (("one", ["red"]), ("two", ["red", "green"])):
+            texts = [{"text": " ".join(random.Random(i).choices(WORDS, k=9)) + f" about-{colours[i % len(colours)]}"} for i in range(150)]
+            card = self.with_real(name, "choice", texts, split=0)
+            self.assertEqual((card["sources"], sum(card["real"].values())), ([], 0))
 
     def test_real_questions_with_their_own_options(self):
         texts = [{"text": f"{' '.join(random.Random(i).choices(WORDS, k=9))} {i % 3}", "options": [f"{w} right for {n}" for n, w in enumerate(random.Random(i).sample(WORDS, 3))]} for i in range(120)]
