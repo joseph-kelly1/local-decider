@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Local Decider: setup pages (design)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* ---- the frame around the design, not part of it ---- */
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px;font:13px/1.4 var(--font-sans,system-ui);color:var(--muted-foreground,#71717a)}
+.tools button{font:inherit;color:var(--foreground,#18181b);background:none;border:1px solid var(--border,#e4e4e7);border-radius:7px;padding:5px 10px;cursor:pointer}
+.tools button[aria-pressed=true]{background:var(--foreground,#18181b);color:var(--background,#fff)}
+.tools .gap{flex:1}
+.stage{border:1px solid var(--border,#e4e4e7);border-radius:12px;overflow:hidden;margin:0 auto;height:680px;transition:max-width .2s}
+.stage.phone{max-width:390px}
+/* ---- the design ---- */
+.app{--bg:#fcfcfc;--fg:#18181b;--card:#fff;--soft:#71717a;--line:#e4e4e7;--field:#d4d4d8;--tint:#f4f4f5;--blue:oklch(.488 .217 264);--blue-tint:oklch(.488 .217 264/.07);--good:#047857;--warn:#b45309;--warn-tint:#f59e0b14;
+ container-type:inline-size;height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Inter Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.dark .app{--bg:#000;--fg:#f5f5f5;--card:#0c0c0d;--soft:#a3a3a3;--line:#ffffff1a;--field:#ffffff2e;--tint:#ffffff0d;--blue:oklch(.6 .2 264);--blue-tint:oklch(.6 .2 264/.16);--good:#34d399;--warn:#fbbf24;--warn-tint:#f59e0b29}
+.app *{box-sizing:border-box}
+.top{display:grid;grid-template-columns:96px 1fr 96px;align-items:center;padding:14px 20px;flex:none}
+.back{justify-self:start;font:inherit;font-size:14px;color:var(--soft);background:none;border:0;border-radius:8px;padding:8px 10px 8px 6px;cursor:pointer;display:flex;gap:4px;align-items:center}
+.back:hover{background:var(--tint);color:var(--fg)}
+.bar{display:flex;gap:6px;justify-content:center}
+.bar i{height:4px;width:44px;border-radius:2px;background:var(--line)}
+.bar i.on{background:var(--blue)}
+.where{justify-self:end;font-size:13px;color:var(--soft);white-space:nowrap}
+.page{flex:1;overflow:auto;display:flex;padding:16px 24px 40px}
+.in{margin:auto;width:100%;max-width:540px}
+.app h1{font-size:30px;line-height:1.2;letter-spacing:-.02em;font-weight:600;margin:0 0 8px;text-wrap:balance}
+.lead{color:var(--soft);margin:0 0 26px;text-wrap:pretty}
+.go{display:flex;gap:10px;align-items:center;margin-top:26px;flex-wrap:wrap}
+.btn{white-space:nowrap;font:inherit;font-weight:500;border-radius:9px;padding:10px 18px;min-height:44px;border:1px solid var(--field);background:var(--card);color:var(--fg);cursor:pointer}
+.btn:hover{background:var(--tint)}
+.btn.main{background:var(--blue);border-color:transparent;color:#fff}
+.btn.main:hover{filter:brightness(1.08)}
+.btn.small{min-height:36px;padding:6px 13px;font-size:14px}
+.link{font:inherit;font-size:14px;background:none;border:0;color:var(--soft);text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:8px 4px}
+.app :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.rows{border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.row{display:flex;align-items:center;gap:14px;padding:14px 16px;min-height:60px}
+.row+.row{border-top:1px solid var(--line)}
+.row b{font-weight:500;display:block}
+.row small,.opt small{display:block;color:var(--soft);font-size:14px;line-height:1.45}
+.row>div{flex:1;min-width:0}
+.ok{color:var(--good);font-size:14px;font-weight:500;white-space:nowrap}
+.opt{display:flex;gap:13px;align-items:flex-start;width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:15px 16px;cursor:pointer;margin-bottom:10px}
+.opt:hover{border-color:var(--field)}
+.opt[aria-checked=true]{border-color:var(--blue);background:var(--blue-tint);box-shadow:inset 0 0 0 1px var(--blue)}
+.opt b{font-weight:500;display:block}
+.dot{flex:none;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--field);margin-top:3px}
+.opt[aria-checked=true] .dot{border:5.5px solid var(--blue);background:#fff}
+.tag{font-size:12px;font-weight:500;color:var(--blue);margin-left:8px}
+textarea,.text{font:inherit;width:100%;color:inherit;background:var(--card);border:1px solid var(--field);border-radius:12px;padding:14px 16px;resize:none;display:block}
+textarea{min-height:150px;font-size:18px}
+label{font-weight:500;font-size:15px;display:block;margin:18px 0 7px}
+.note{font-size:14px;color:var(--soft);border-left:2px solid var(--field);padding:2px 0 2px 12px;margin:20px 0 0}
+.amount{display:flex;justify-content:space-between;font-size:15px;font-weight:500;margin:22px 0 6px}
+.amount span{color:var(--soft);font-weight:400}
+input[type=range]{width:100%;accent-color:var(--blue);height:28px;margin:0}
+.check{display:flex;gap:11px;margin:22px 0 0;cursor:pointer}.check input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--blue);flex:none}.check small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+.tries{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.tries button{font:inherit;font-size:14px;color:var(--soft);background:none;border:1px solid var(--line);border-radius:99px;padding:6px 13px;cursor:pointer}
+.tries button:hover{color:var(--fg);border-color:var(--field)}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{display:grid;grid-template-columns:24px 1fr auto;gap:12px;padding:8px 0;color:var(--soft);align-items:start}
+.steps .t{font-variant-numeric:tabular-nums;font-size:14px}
+.steps .m{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line);margin-top:2px;display:grid;place-items:center;font-size:12px}
+.steps .done .m{border-color:transparent;color:var(--good);font-size:15px}
+.steps .now{color:var(--fg);font-weight:500}
+.steps .now .m{border:2px solid var(--blue);border-right-color:transparent;animation:turn 1s linear infinite}
+.steps .now small{display:block;font-weight:400;font-size:14px;color:var(--soft)}
+@keyframes turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.steps .now .m{animation:none}}
+.left{display:flex;align-items:baseline;gap:10px;margin:0 0 10px}
+.left strong{font-size:40px;font-weight:600;letter-spacing:-.03em;line-height:1.1;font-variant-numeric:tabular-nums}
+.meter{height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin-bottom:22px}
+.meter i{display:block;height:100%;background:var(--blue);border-radius:3px}
+.score{font-size:64px;line-height:1;font-weight:600;letter-spacing:-.04em;margin:0 0 8px}
+.answer{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:14px 16px;margin-top:10px}
+.answer b{font-weight:600}
+.pr{display:grid;grid-template-columns:88px 1fr 42px;gap:10px;align-items:center;font-size:14px;margin-top:7px;color:var(--soft)}
+.pr i{display:block;height:6px;border-radius:3px;background:var(--field)}
+.pr.top1{color:var(--fg)}.pr.top1 i{background:var(--blue)}
+.pr span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.try{display:flex;gap:8px}
+.app code{font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--tint);border-radius:6px;padding:2px 6px}
+h2{font-size:16px;font-weight:600;margin:30px 0 10px}
+@container (max-width:560px){
+ .top{padding:10px 12px;grid-template-columns:76px 1fr 60px}.bar i{width:auto;flex:1;max-width:28px}.bar{gap:4px}
+ .page{padding:8px 18px 24px}.in{margin:12px auto 0;min-height:calc(100% - 12px);display:flex;flex-direction:column}
+ .app h1{font-size:25px}.go{margin-top:auto;padding-top:22px}.go .main{flex:1 1 100%}.go .link{margin:auto}.row{gap:10px;padding:13px 14px}.score{font-size:52px}.left strong{font-size:34px}
+}
+</style></head><body>
+<div class="tools"><span id="n"></span><span class="gap"></span>
+<button data-size="desk" aria-pressed="true">Computer</button><button data-size="phone" aria-pressed="false">Phone</button><button id="mode">Light / dark</button></div>
+<div class="tools" id="jump"></div>
+<div class="stage"><div class="app"><div class="top"><button class="back">‹ Back</button><div class="bar" role="progressbar"></div><div class="where"></div></div><div class="page"><div class="in"></div></div></div></div>
+<script>
+const opt=(t,s,on,tag)=>`<button class="opt" role="radio" aria-checked="${!!on}"><span class="dot"></span><span><b>${t}${tag?`<span class="tag">${tag}</span>`:""}</b>${s?`<small>${s}</small>`:""}</span></button>`;
+const row=(t,s,r)=>`<div class="row"><div><b>${t}</b><small>${s}</small></div>${r||""}</div>`, ok=t=>`<span class="ok">✓ ${t}</span>`;
+const go=(t,l)=>`<div class="go"><button class="btn main next">${t}</button>${l?`<button class="link">${l}</button>`:""}</div>`;
+const P=[
+["Computer",1,"Where to train",`<h1>Where should the training happen?</h1><p class="lead">The finished model is small and runs on your own computer either way.</p><div role="radiogroup">${opt("On this computer","Nothing to set up.",1)}${opt("On another computer of mine","For example a gaming PC or a server at home. The finished model is copied back here.")}</div>${go("Continue")}`],
+["Computer",1,"The check",`<h1>This computer is ready</h1><p class="lead">It can train the larger, more accurate model. Training should take about 10 minutes.</p><div class="rows">${row("Graphics card","NVIDIA RTX 3060, 12 GB",ok("Good"))}${row("Memory","32 GB, 21 GB free",ok("Good"))}${row("Processor","8 cores",ok("Good"))}${row("Disk","118 GB free, needs about 9 GB",ok("Good"))}</div>${go("Continue","Check again")}`],
+["Computer",1,"What it may use",`<h1>How much may it use while training?</h1><p class="lead">Leave some free if you want to keep using this computer. Everything is given back when training ends.</p><div class="amount">Graphics memory <span>10 of 12 GB</span></div><input type="range" min="6" max="12" value="10" aria-label="Graphics memory"><div class="amount">Processor <span>6 of 8 cores</span></div><input type="range" min="1" max="8" value="6" aria-label="Processor cores"><p class="note">With less than 10 GB, training takes about twice as long. The result is just as good.</p>${go("Continue")}`],
+["Computer",1,"Another computer",`<h1>Connect your other computer</h1><p class="lead">It has to be on, and you must already be able to log in to it from here without typing a password.</p><label for="a">Its name or address</label><input class="text" id="a" placeholder="for example: sam@gaming-pc"><p class="note">Nothing else on it is changed. When training is done, the model is copied here and the working files there are removed.</p>${go("Check this computer","How do I set this up?")}`],
+["Teacher",2,"Choose a teacher",`<h1>Who should teach your model?</h1><p class="lead">A larger AI writes practice examples and explains the right answers. You need it only for the training.</p><div class="rows">${row("An AI on this computer","Free, and what you write stays on this computer. Uses Ollama.",ok("Ready"))}${row("Claude","Uses your Claude plan",'<button class="btn small next">Connect</button>')}${row("ChatGPT","Uses your ChatGPT plan",'<button class="btn small next">Connect</button>')}${row("Google","Uses your Google AI plan",'<button class="btn small next">Connect</button>')}</div>${go("Continue")}`],
+["Teacher",2,"Sign in",`<h1>Connect Claude</h1><p class="lead">You sign in on Claude's own page. This app never sees your password.</p><ol class="steps"><li class="done"><span class="m">✓</span><span>Claude's program is installed</span></li><li class="now"><span class="m"></span><span>Sign in on Claude's page<small>It opens in a new tab. This page continues by itself.</small></span></li></ol><p class="note"><b>Worth knowing.</b> Your description, your answers and the examples are sent to Claude. Anthropic's rules limit using its answers to train AI models. It's your account, so check that you're comfortable with that.</p>${go("Open Claude's sign-in page","My browser is on another computer")}`],
+["Teacher",2,"One or two",`<h1>One AI or two?</h1><p class="lead">You can let a strong AI do the thinking and a cheaper one do the bulk of the writing.</p><div role="radiogroup">${opt("One does everything","Simplest. Gemma 4 on this computer. Free, about 20 minutes of writing.",1)}${opt("A strong one leads, a cheaper one helps","The strong one asks you the questions, plans, and checks the work. The other writes the examples. Claude Opus leads (about 40 requests from your plan), Gemma 4 helps (free).")}</div>${go("Continue","Choose other models")}`],
+["Task",3,"What you want",`<h1>What should it decide?</h1><p class="lead">Describe it in your own words. One sentence is enough.</p><textarea aria-label="What should it decide?" placeholder="Sort messages from customers into billing, delivery or returns."></textarea><div class="tries"><button>Tell me if a text message is spam</button><button>Is this review positive?</button><button>How urgent is this email, from 1 to 5?</button></div><label class="check"><input type="checkbox" checked><span>Look for real examples online<small>Searches public collections with general words. Names and details you type are left out.</small></span></label>${go("Continue")}`],
+["Questions",4,"A question",`<h1>A customer wants money back because the parcel came late. Who gets the message?</h1><p class="lead">Question 1 of 3. It fits two of your groups, so this decides many messages.</p><div role="radiogroup">${opt("Delivery","",1,"My guess")}${opt("Billing")}${opt("Returns")}</div><input class="text" placeholder="Or say it in your own words" aria-label="Your own answer">${go("Next")}`],
+["Training",5,"Training",`<h1>Making your model</h1><p class="lead">You can close this page or restart the computer. It carries on where it was.</p><div class="left"><span style="color:var(--soft)">About</span><strong>14 min</strong><span style="color:var(--soft)">left</span></div><div class="meter"><i style="width:46%"></i></div><ol class="steps"><li class="done"><span class="m">✓</span><span>Planned the task</span><span class="t">0:31</span></li><li class="done"><span class="m">✓</span><span>Found 214 real examples online</span><span class="t">3:12</span></li><li class="done"><span class="m">✓</span><span>Wrote the final exam</span><span class="t">4:40</span></li><li class="now"><span class="m"></span><span>Writing practice examples<small>180 of 300</small></span><span class="t">3:05</span></li><li><span class="m"></span><span>Train the model</span><span class="t">about 5 min</span></li><li><span class="m"></span><span>Take the final exam</span><span class="t">about 1 min</span></li></ol><div class="go"><button class="btn next">Pause</button></div>`],
+["Finished",6,"The result",`<p class="score">93%</p><h1>right on examples it had never seen</h1><p class="lead">It got 279 of 300 right. When it isn't sure it says so: that is 1 in 6 messages, and the rest were right 97% of the time. On your own messages it may do worse, so try a few.</p><div class="try"><input class="text" aria-label="Try it" value="Where is my parcel? I want my money back"><button class="btn main">Try it</button></div><div class="answer"><b>Delivery</b> <span style="color:var(--soft)">and it's sure</span><div class="pr top1"><span>Delivery</span><i style="width:91%"></i><span>91%</span></div><div class="pr"><span>Billing</span><i style="width:7%"></i><span>7%</span></div><div class="pr"><span>Returns</span><i style="width:2%"></i><span>2%</span></div></div><h2>Use it</h2><div class="rows">${row("In this app","Paste a list of messages and get the answers back",'<button class="btn small">Open</button>')}${row("In your own programs","Works without the internet",'<button class="btn small">Show how</button>')}${row("Somewhere else","Save the model as a folder",'<button class="btn small">Save</button>')}</div><div class="go"><button class="link">See what it got wrong</button></div>`]];
+const $=s=>document.querySelector(s), stage=$(".stage"); let at=0;
+function show(i){at=Math.max(0,Math.min(P.length-1,i));const [name,s,title,html]=P[at];$(".in").innerHTML=html;$(".where").textContent=name;$(".bar").innerHTML=[1,2,3,4,5,6].map(n=>`<i class="${n<=s?"on":""}"></i>`).join("");$(".bar").setAttribute("aria-label",`Step ${s} of 6`);$(".back").style.visibility=at?"visible":"hidden";$(".page").scrollTop=0;$("#n").textContent=`Page ${at+1} of ${P.length}`;document.querySelectorAll("#jump button").forEach((b,n)=>b.setAttribute("aria-pressed",n==at))}
+$("#jump").innerHTML=P.map(p=>`<button>${p[2]}</button>`).join("");
+$("#jump").onclick=e=>{const i=[...$("#jump").children].indexOf(e.target);if(i>=0)show(i)};
+$(".back").onclick=()=>show(at-1);
+$(".in").onclick=e=>{const o=e.target.closest(".opt");if(o){o.parentNode.querySelectorAll(".opt").forEach(x=>x.setAttribute("aria-checked",x==o));return}if(e.target.closest(".tries button"))$("textarea").value=e.target.textContent;if(e.target.closest(".next"))show(at+1)};
+document.querySelectorAll("[data-size]").forEach(b=>b.onclick=()=>{stage.classList.toggle("phone",b.dataset.size=="phone");document.querySelectorAll("[data-size]").forEach(x=>x.setAttribute("aria-pressed",x==b))});
+const dark=on=>stage.classList.toggle("dark",on);$("#mode").onclick=()=>dark(!stage.classList.contains("dark"));dark(matchMedia("(prefers-color-scheme:dark)").matches);
+const h=new URLSearchParams(location.hash.slice(1));show(+h.get("p")||0);if(h.get("phone"))document.querySelector("[data-size=phone]").click();
+</script></body></html>

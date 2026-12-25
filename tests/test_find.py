@@ -8,6 +8,12 @@ TASK = {"input_is": "a message to a shop", "written_by": "customers", "option_is
 
 
 class FindTest(unittest.TestCase):
+    def test_a_dataset_with_a_missing_answer_is_kept(self):
+        d = lambda i, **a: {"id": i, "answers": a}
+        plain, spam = [d(str(i), no=1.0) for i in range(6)], d("spam", yes=.5, no=.5)
+        self.assertEqual([x["id"] for x in find.cover(plain, plain + [spam], ["yes", "no"])], ["0", "1", "2", "3", "4", "spam"])
+        self.assertEqual(len(find.cover(plain[:2], plain[:3], ["yes", "no"])), 2)
+
     def test_private_words_never_leave(self):
         said = "Sort mail to Brightwell's inbox at help@brightwell.co.uk. It goes to Dave or billing. We also read YouTube comments, order no 4411."
         private = find.private_words(said)
