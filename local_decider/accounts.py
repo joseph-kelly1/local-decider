@@ -210,6 +210,27 @@ class Provider:
         return kind(f"{self.name}: {text or 'no answer'}")
 
 
+def plain_names(schema):
+    """The same schema with field names that Claude accepts (no spaces, at most 64 characters), and a function that puts the real names
+    back into an answer. The app's own names say what belongs in a field, such as "3. bank account", so they stay readable."""
+    kind = schema.get("type")
+    if kind == "array":
+        items, back = plain_names(schema["items"])
+        return {**schema, "items": items}, lambda a: [back(x) for x in a] if isinstance(a, list) else a
+    if kind != "object":
+        return schema, lambda a: a
+    names, parts, backs = {}, {}, {}
+    for name, part in schema["properties"].items():
+        plain = re.sub(r"[^a-zA-Z0-9_.-]+", "_", name)[:60] or "field"
+        while plain in parts:
+            plain = f"{plain[:56]}_{len(parts)}"
+        names[name] = plain
+        parts[plain], backs[plain] = plain_names(part)
+    real = {plain: name for name, plain in names.items()}
+    return ({**schema, "properties": parts, "required": [names[n] for n in schema.get("required", [])]},
+            lambda a: {real.get(k, k): backs[k](v) if k in backs else v for k, v in a.items()} if isinstance(a, dict) else a)
+
+
 class Claude(Provider):
     key, name, program = "claude", "Claude", "claude"
     about = "Uses your Claude plan through Anthropic's Claude Code program."
@@ -254,6 +275,7 @@ class Claude(Provider):
         _run([self.path(), "auth", "logout"])
 
     def ask(self, model, prompt, schema):
+        schema, real_names = plain_names(schema)
         with tempfile.TemporaryDirectory(prefix="local-decider-") as folder:
             code, out, err = _run([self.path(), "-p", "--output-format", "json", "--json-schema", json.dumps(schema), "--model", model, "--tools", "", "--system-prompt", ORDER,
                                    "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--permission-mode", "dontAsk"], prompt, ASK_TIMEOUT, folder)
@@ -263,7 +285,7 @@ class Claude(Provider):
             raise self.failed(err or out) from None
         if code or said.get("is_error") or not isinstance(said.get("structured_output"), dict):
             raise self.failed(str(said.get("result") or said.get("errors") or err))
-        return said["structured_output"], (said.get("usage") or {}).get("output_tokens", 0)
+        return real_names(said["structured_output"]), (said.get("usage") or {}).get("output_tokens", 0)
 
 
 class ChatGPT(Provider):

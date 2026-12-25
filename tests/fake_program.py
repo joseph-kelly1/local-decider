@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stands in for claude, codex and agy in the tests: same commands and same shape of answers, without an account. Its name decides
 which one it is. A file called "in" next to it means signed in; "limit" means that the plan is used up."""
-import json, os, sys
+import json, os, re, sys
 from pathlib import Path
 name, args, here = Path(sys.argv[0]).stem, sys.argv[1:], Path(sys.argv[0]).parent
 signed_in, limit = here / f"{name}.in", here / f"{name}.limit"
@@ -20,6 +20,12 @@ def value(schema):
     return {"string": "some text", "integer": 1, "number": 1.0, "boolean": True}[kind]
 
 
+def proper(schema):
+    """Claude refuses field names with spaces."""
+    good = all(re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", k) and proper(v) for k, v in schema.get("properties", {}).items())
+    return good and ("items" not in schema or proper(schema["items"]))
+
+
 def option(flag): return args[args.index(flag) + 1]
 
 
@@ -34,6 +40,7 @@ if name == "claude":
         sys.exit(1)
     prompt = sys.stdin.read()
     if limit.exists(): say(json.dumps({"is_error": True, "result": "You've hit your session limit · resets 3pm"})); sys.exit(1)
+    if not proper(json.loads(option("--json-schema"))): say(json.dumps({"is_error": True, "result": "API Error: 400 Property keys should match pattern"})); sys.exit(1)
     say(json.dumps({"type": "result", "is_error": False, "structured_output": value(json.loads(option("--json-schema"))), "usage": {"output_tokens": 7}}))
 elif name == "codex" and args[0] == "app-server":
     for line in sys.stdin:

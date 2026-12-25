@@ -4,6 +4,7 @@ Newest first.
 
 ## 2026-12-25
 
+- **Fixed: with a Claude account as the teacher, the app couldn't write any examples.** Claude refuses field names with spaces, and the stand-in used in the tests didn't. Found with the first real run, and checked with a real request.
 - **Clearer rules make Gemma a better teacher.** More than half of the model's mistakes on complaints and question types are ones Gemma makes too, often because the plan's definitions are vague. With clearer ones Gemma agrees with people on 81.5% of complaints instead of 75.6%, and on 91.3% of questions instead of 86.3% ([details](experiments/rules/README.md)). The app doesn't do this by itself yet, and no model has been trained with it.
   - **Gemma can't find out by itself what is unclear.** Questions made from real texts didn't help: it makes the same mistakes every time and doesn't know it.
   - **Correcting a few real texts does help.** With 24 texts looked over, Gemma agreed with people 3 points more on complaints and 7 on questions, in a simulation. The app doesn't have this step.

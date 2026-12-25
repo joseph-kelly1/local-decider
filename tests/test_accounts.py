@@ -91,6 +91,14 @@ class AccountsTest(unittest.TestCase):
         calls = [json.loads(line) for line in (self.dir / "calls.jsonl").read_text().splitlines()]
         self.assertFalse([c for c in calls if c["keys"]])        # another account's key is never handed over
 
+    def test_field_names_that_claude_refuses(self):
+        (self.dir / "claude.in").touch()
+        long = "x" * 80
+        schema = obj(**{"1. bank account": TEXT, "1._bank_account": TEXT, "sorts": listing(obj(**{"for the first": TEXT, long + "a": TEXT, long + "b": TEXT}), 2, 2)})
+        got = accounts.Account("claude").ask("write", schema)
+        self.assertEqual(list(got), ["1. bank account", "1._bank_account", "sorts"])
+        self.assertEqual([list(x) for x in got["sorts"]], [["for the first", long + "a", long + "b"]] * 2)
+
     def test_connecting_from_the_command_line(self):
         said = io.StringIO()
         with mock.patch("builtins.input", side_effect=["good"]), contextlib.redirect_stdout(said):
