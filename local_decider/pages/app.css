@@ -1,4 +1,4 @@
-/* The look of design/setup.html. Fonts are kept here, so the pages need nothing from the internet. */
+/* Fonts are kept here, so the pages need nothing from the internet. */
 @font-face{font-family:"Inter";font-weight:400 600;font-display:swap;src:url(inter.woff2) format("woff2")}
 @font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(mono.woff2) format("woff2")}
 :root{color-scheme:light dark}

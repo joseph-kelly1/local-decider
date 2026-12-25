@@ -1,5 +1,6 @@
 """Checks training on another computer against a throw-away Docker container with a password login. Not part of the ordinary tests:
 it needs Docker, downloads about 1.5 GB into the container and takes some minutes.    python -m tests.ssh_check [keep]
+"gpu <Docker network> <host:port of an Ollama on it> <sentence> [a project to take the plan from]" makes a whole model there with the graphics cards and that Ollama (about 25 minutes, 15 GB).
 "here" instead uses this very computer over SSH; only for a machine that nobody uses."""
 import getpass, json, os, subprocess, sys, tempfile, threading, time      # noqa: E401
 from pathlib import Path
@@ -26,12 +27,12 @@ def refused(work, kind, words):
     raise AssertionError(f"should have been refused: {words}")
 
 
-def container():
+def container(more=(), also=""):
     """A computer with a password login that has never seen us."""
     subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
     subprocess.run(["ssh-keygen", "-R", f"[127.0.0.1]:{PORT}"], capture_output=True)       # the container of an earlier check
-    sh("docker", "run", "-d", "--name", NAME, "--cpus", "8", "-p", f"127.0.0.1:{PORT}:22", "python:3.12-slim-bookworm", "sh", "-c",
-       "apt-get update -qq && apt-get install -qq -y openssh-server curl procps >/dev/null && useradd -m -s /bin/bash sam && echo 'sam:" + WORD + "' | chpasswd && mkdir -p /run/sshd && exec /usr/sbin/sshd -D")
+    sh("docker", "run", "-d", "--name", NAME, "--cpus", "8", *more, "-p", f"127.0.0.1:{PORT}:22", "python:3.12-slim-bookworm", "sh", "-c",
+       "apt-get update -qq && apt-get install -qq -y openssh-server socat curl procps >/dev/null && useradd -m -s /bin/bash sam && echo 'sam:" + WORD + "' | chpasswd && mkdir -p /run/sshd && " + also + "exec /usr/sbin/sshd -D")
     there = remote.Remote(f"sam@127.0.0.1:{PORT}", "try")
     there.common += ["-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
     for _ in range(90):
@@ -60,7 +61,32 @@ def this_one():
     return remote.Remote(f"{getpass.getuser()}@127.0.0.1:{PORT}", "try")
 
 
+def whole(network, ollama, sentence, like=None):
+    """A stranger's computer with a graphics card and Ollama: everything happens there, reached through the tunnel."""
+    from local_decider import run
+    begin = remote.Remote.__init__
+
+    def init(self, *a, **k):
+        begin(self, *a, **k)
+        self.common += ["-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
+    remote.Remote.__init__ = init
+    there = container(["--gpus", "all", "--network", network], f"(socat TCP-LISTEN:11434,bind=127.0.0.1,fork,reuseaddr TCP:{ollama} &) && ")
+    judged = machine.judge(there.look())
+    say("let in; it says:", judged["title"], judged["text"], [r["text"] for r in judged["rows"]])
+    folder = run.start(sentence, no_search=True, always_train=True, teacher="gemma4:26b-a4b", remote=there.host + ":" + PORT, ollama_there=True)
+    if like:
+        task = next(p for p in (Path(like, "task.v0.json"), Path(like, "task.json")) if p.exists())
+        store.write_json(folder / "task.json", store.read_json(task))
+        store.write_json(folder / "run.json", {**store.read_json(folder / "run.json"), "options_change": False, "done": {"plan": {"seconds": 0}}})
+    card = run.Run(folder, restore=False).go()
+    say("made there:", {k: card[k] for k in ("model", "verdict", "minutes")}, {k: round(m["accuracy"], 3) for k, m in card["exam"].items()})
+    say("left behind there:", there.sh(f"ls ~/{remote.HOME} ~/{remote.HOME}/work; du -sh ~/{remote.HOME}"))
+    say("the project is in", folder)
+
+
 def main():
+    if "gpu" in sys.argv:
+        return whole(*sys.argv[sys.argv.index("gpu") + 1:][:4])
     here = "here" in sys.argv
     there = this_one() if here else container()
     judged = machine.judge(there.look())
@@ -119,4 +145,5 @@ try:
 finally:
     if not {"keep", "here"} & set(sys.argv):
         subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
-        subprocess.run(["rm", "-rf", HOME])
+        if "gpu" not in sys.argv:       # its model is worth measuring
+            subprocess.run(["rm", "-rf", HOME])
