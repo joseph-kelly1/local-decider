@@ -1,6 +1,6 @@
 """A strong model leads and a cheaper one helps: how many requests does each get, and how good is the result? Local models only.
     . ../m1/env.sh; export LOCAL_DECIDER_HOME=$PWD/../deberta/data/home; python3 team.py <new project> <lead> <helper> "<sentence>"
-Then score it on people's labels with ../deberta/fresh.py."""
+Then score it on people's labels with ../deberta/fresh.py. The search is on and nothing is kept out, so leave texts of the exam that it found out of that score."""
 import json, sys, time
 from local_decider import run, teacher
 name, lead, helper, sentence = sys.argv[1:5]

@@ -174,7 +174,12 @@ class Remote:
             subprocess.run(["ssh", *self.common, "-O", "exit", self.host], capture_output=True)
         shutil.rmtree(self._sockets, ignore_errors=True)
 
-    def tunnel(self, port=11434):
+    def ollama(self):
+        """Where Ollama answers over there, as seen from there. Like here, it may live in a Docker container that has no port outside."""
+        return self.sh("""in_docker=$(ids=$(docker ps --format '{{.ID}} {{.Image}}' 2>/dev/null | awk '/ollama\\/ollama/{print $1}'); test -n "$ids" && docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' $ids 2>/dev/null)
+for a in 127.0.0.1 $in_docker; do curl -sf -m 5 -o /dev/null http://$a:11434/api/version && echo $a:11434 && break; done; true""").strip() or None
+
+    def tunnel(self):
         """Make the other computer's Ollama reachable from here, and keep it that way."""
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -183,8 +188,13 @@ class Remote:
 
         def hold():
             while not stop.is_set():
+                try:
+                    to = self.ollama() or "127.0.0.1:11434"     # looked up again every time: a container can get another address
+                except EngineError:
+                    stop.wait(3)
+                    continue
                 # "cat" ends when its input closes, so the tunnel never outlives this program
-                process = subprocess.Popen(["ssh", *self.common, *([] if system.WINDOWS else ["-o", "ControlMaster=no", "-o", "ControlPath=none"]), "-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{here}:127.0.0.1:{port}", self.host, "cat"],
+                process = subprocess.Popen(["ssh", *self.common, *([] if system.WINDOWS else ["-o", "ControlMaster=no", "-o", "ControlPath=none"]), "-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{here}:{to}", self.host, "cat"],
                                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 while process.poll() is None and not stop.wait(1):
                     pass

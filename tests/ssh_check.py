@@ -1,6 +1,7 @@
 """Checks training on another computer against a throw-away Docker container with a password login. Not part of the ordinary tests:
 it needs Docker, downloads about 1.5 GB into the container and takes some minutes.    python -m tests.ssh_check [keep]
 "gpu <Docker network> <host:port of an Ollama on it> <sentence> [a project to take the plan from]" makes a whole model there with the graphics cards and that Ollama (about 25 minutes, 15 GB).
+"docker <Docker network>" only checks that an Ollama in a Docker container over there is found (it gets this computer's Docker).
 "here" instead uses this very computer over SSH; only for a machine that nobody uses."""
 import getpass, json, os, subprocess, sys, tempfile, threading, time      # noqa: E401
 from pathlib import Path
@@ -84,7 +85,20 @@ def whole(network, ollama, sentence, like=None):
     say("the project is in", folder)
 
 
+def in_docker(network):
+    """Another computer whose Ollama runs in a Docker container without a published port."""
+    from local_decider.teacher import _call
+    sock = "/var/run/docker.sock"
+    there = container(["--network", network, "-v", f"{sock}:{sock}", "-v", f"{sh('which', 'docker').strip()}:/usr/local/bin/docker:ro"], f"groupadd -g {os.stat(sock).st_gid} dock; usermod -aG dock sam && ")
+    say("Ollama found there at", there.ollama())
+    url = there.tunnel()
+    say("through the tunnel:", [m["name"] for m in _call(url, "/api/tags", timeout=20)["models"]][:3])
+    there.hang_up()
+
+
 def main():
+    if "docker" in sys.argv:
+        return in_docker(sys.argv[sys.argv.index("docker") + 1])
     if "gpu" in sys.argv:
         return whole(*sys.argv[sys.argv.index("gpu") + 1:][:4])
     here = "here" in sys.argv

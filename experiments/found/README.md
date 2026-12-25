@@ -8,6 +8,7 @@ DeBERTa large, 300 practice examples, one run each. Differences under about 3 po
 |---|---|---|---|
 | Complaints, 9 topics (557) | 64.8% | **68.9%** | too few found, so none were used |
 | YouTube comments: spam or not (600) | 93.3% | 94.3% | **87.5%**, and 90.2% with an earlier search |
+| What a question asks for, 6 answers (586) | 77.5% | not run | 78.5% |
 | How polite: agreement with people's ranking (600, 1 is perfect) | 0.28 | not run | 0.25, with the earlier search |
 
 "Allowed" means other texts of the same collection may be found. The exam's own texts never are: every one is compared and left out.
@@ -25,11 +26,13 @@ It depends on whether **every** answer has real examples:
 
 When only some answers have real examples, looking real gives the answer away. A model then learns the difference between real and written texts instead of the task.
 
-**The rule we took from this:** real examples are used only if at most a quarter of the answers are short of them. With two or three answers, none may be. Otherwise Gemma writes everything. The rule was chosen after seeing these results, so it needs a test on new tasks.
+**The rule we took from this:** real examples are used only if at most a quarter of the answers are short of them. With two or three answers, none may be. Otherwise Gemma writes everything. The rule was chosen after seeing these results.
+
+**A first test on a new task:** "Decide what kind of answer a question wants: a person, a place, a number, a description, an abbreviation or a thing." The search found real Google searches and similar questions for all but one answer (abbreviation), so the rule let them in. The result was level: 78.5% with them and 77.5% without. No text of the exam (TREC questions) was among them. So the rule did no harm here, but it didn't help either. Gemma itself gets 83.3%, and the untrained model 50.2%.
 
 ## What it doesn't fix
 
-**The app's own score.** It said 91% on complaints, where people's labels say 68.9%. The score measures agreement with Gemma, and Gemma is right on only 76% of these complaints. On comments the app said 94% for the model that got 87.5%.
+**The app's own score.** It said 91% on complaints, where people's labels say 68.9%. The score measures agreement with Gemma, and Gemma is right on only 76% of these complaints. On comments the app said 94% for the model that got 87.5%, and on questions 87% for the one that got 78.5%.
 
 ## Files
 

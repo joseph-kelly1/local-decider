@@ -107,7 +107,9 @@ def ollama(host=None):
     """The models in the Ollama here, or in the other computer's."""
     try:
         if host:
-            tags = json.loads(other(host).sh("curl -s -m 5 http://127.0.0.1:11434/api/tags || true") or "null")
+            there = other(host)
+            where = there.ollama()
+            tags = json.loads(there.sh(f"curl -s -m 20 http://{where}/api/tags || true") or "null") if where else None
         else:
             tags = _call(Server().url, "/api/tags", timeout=20)
     except (SystemExit, TeacherError, engine.EngineError, ValueError):
@@ -157,7 +159,8 @@ def pull(q):
     def go():
         try:
             if host:
-                other(host).sh(f"curl -sS -N -X POST http://127.0.0.1:11434/api/pull -d '{json.dumps({'model': name, 'stream': False})}' | tail -c 300", timeout=6 * 3600)
+                there = other(host)
+                there.sh(f"curl -sS -N -X POST http://{there.ollama()}/api/pull -d '{json.dumps({'model': name, 'stream': False})}' | tail -c 300", timeout=6 * 3600)
                 if not any(m["id"] == name for m in ollama(host)["models"]):
                     raise TeacherError("the download failed")
             else:
