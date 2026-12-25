@@ -189,7 +189,7 @@ class RunTest(unittest.TestCase):
         for kind, extra, answer in (("choice", [], "blue"), ("pick", ["--options", "a blue one", "a red one"], "a blue one")):
             run_once(start("sort", name=kind), question=kind)
             said = io.StringIO()
-            with mock.patch.object(cli.engine, "Decider", Decider), mock.patch.object(cli.engine, "gpus", lambda: []), contextlib.redirect_stdout(said):
+            with mock.patch.object(cli.engine, "Decider", Decider), mock.patch.object(cli.engine, "gpus", lambda: []), mock.patch.object(cli.engine, "setup", lambda *a: None), contextlib.redirect_stdout(said):
                 cli.main(["decide", kind, "I want a blue one", *extra])
             got = next(iter(json.loads(said.getvalue())["answers"].values()))
             self.assertEqual(got["answer"], answer)

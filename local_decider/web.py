@@ -1,0 +1,570 @@
+"""The app in the browser: a small server on this computer only. The pages are in pages/, the work is done by jobs.py.
+
+Whoever can open it can start programs here, so every request needs the key from the link that the app prints (kept in a cookie
+after that), and requests sent by other websites are refused."""
+import hmac
+import json
+import os
+import re
+import secrets
+import shutil
+import socket
+import threading
+import time
+import urllib.request
+import webbrowser
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+from . import accounts, engine, jobs, machine, pick, remote, timing, use
+from .run import projects_dir, start
+from .store import home, read_json, slug, write_json
+from .teacher import PREFERRED, Server, TeacherError, _call
+
+PORT, PAGES = 4870, Path(__file__).with_name("pages")
+KINDS = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml"}
+IDLE = 300          # a model that nobody tries for this long is put away again
+MOST_TEXTS = 200    # answered per request; the page sends a long list in parts
+DEFAULTS = {"remote": None, "limits": {}, "teacher": None, "lead": None, "ollama_there": False, "search": True}
+
+
+class Refused(Exception):
+    """Something the person can put right. The page shows the text."""
+
+    def __init__(self, text, code=400, **more):
+        super().__init__(text)
+        self.code, self.more = code, more
+
+
+# --- settings and computers ---------------------------------------------------------------------------------------------------------
+
+def settings():
+    return {**DEFAULTS, **read_json(home() / "settings.json", {})}
+
+
+def change_settings(q):
+    new = {k: q[k] for k in DEFAULTS if k in q}
+    if new.get("remote"):
+        try:
+            remote.address(new["remote"])
+        except ValueError as error:
+            raise Refused(str(error)) from None
+    if "limits" in new:
+        new["limits"] = {k: max(0, int(new["limits"].get(k) or 0)) for k in engine.LIMITS}
+    home().mkdir(parents=True, exist_ok=True)
+    write_json(home() / "settings.json", {**settings(), **new})
+    return settings()
+
+
+_others, _found, _lock = {}, {}, threading.Lock()
+
+
+def other(host):
+    with _lock:
+        if host not in _others:
+            _others[host] = remote.Remote(host)
+        return _others[host]
+
+
+def check_machine(q):
+    """Look at this computer, or at the other one. A password is used once and forgotten."""
+    host = (q.get("remote") or "").strip()
+    if not host:
+        found = machine.look(str(home()))
+        found["engine"] = found["engine"] or engine.installed()
+    else:
+        try:
+            there = other(host)
+            if q.get("password"):
+                there.let_in(q["password"])
+            found = there.look()
+        except ValueError as error:
+            raise Refused(str(error)) from None
+        except remote.NeedsPassword as error:
+            raise Refused(str(error), password=True) from None
+        except engine.EngineError as error:
+            raise Refused(str(error)) from None
+    _found[host] = found
+    return {**machine.judge(found, q.get("limits")), "limits": q.get("limits") or {}}
+
+
+def facts(host):
+    if (host or "") not in _found:
+        check_machine({"remote": host})
+    return _found[host or ""]
+
+
+# --- teachers ---------------------------------------------------------------------------------------------------------------------------
+
+_pull = {}
+
+
+def ollama(host=None):
+    """The models in the Ollama here, or in the other computer's."""
+    try:
+        if host:
+            tags = json.loads(other(host).sh("curl -s -m 5 http://127.0.0.1:11434/api/tags || true") or "null")
+        else:
+            tags = _call(Server().url, "/api/tags", timeout=20)
+    except (SystemExit, TeacherError, engine.EngineError, ValueError):
+        tags = None
+    if not tags:
+        return {"running": False, "models": []}
+    models = [{"id": m["name"], "name": m["name"].removesuffix(":latest"), "gb": round(m.get("size", 0) / 1e9, 1), "good": m["name"] in PREFERRED} for m in tags["models"] if "embed" not in m["name"]]
+    order = {n: i for i, n in enumerate(PREFERRED)}
+    return {"running": True, "models": sorted(models, key=lambda m: (order.get(m["id"], 99), m["id"]))}
+
+
+def suggestion(host):
+    """Which teacher to download, for a computer that has none: the one we know best, or a smaller one if that won't fit."""
+    f = facts(host)
+    big = sum(c["total"] for c in f["cards"]) >= 15 or f["memory"] >= 30
+    return {"id": "gemma4:26b-a4b", "name": "Gemma 4", "gb": 17, "note": ""} if big else {"id": "qwen3.5:9b", "name": "Qwen 3.5", "gb": 7, "note": "It fits this computer, but we haven't tested it much."}
+
+
+def teachers(q):
+    s = settings()
+    with ThreadPoolExecutor(5) as pool:
+        here, there = pool.submit(ollama), pool.submit(ollama, s["remote"]) if s["remote"] else None
+        states = {k: pool.submit(p.status, bool(q.get("fresh"))) for k, p in accounts.PROVIDERS.items()}
+        out = {"here": here.result(), "there": there.result() if there else None, "accounts": [{"id": k, "name": p.name, "about": p.about, "note": p.note, **states[k].result()} for k, p in accounts.PROVIDERS.items()]}
+    return {**out, "suggestion": suggestion(None), "suggestion_there": suggestion(s["remote"]) if s["remote"] else None, "pull": dict(_pull), "host": s["remote"], "settings": s}
+
+
+def models(q):
+    p = provider(q)
+    try:
+        found = p.models()
+    except (TeacherError, OSError) as error:
+        raise Refused(str(error)) from None
+    return {"models": [{**m, "id": f"{p.key}:{m['id']}"} for m in found]}
+
+
+def pull(q):
+    """Download a teacher into Ollama, in the background."""
+    name, host = str(q["model"]), settings()["remote"] if q.get("there") else None
+    if not re.fullmatch(r"[\w.:/-]+", name) or name.startswith("-"):
+        raise Refused("That isn't the name of a model.")
+    if _pull.get("busy"):
+        return dict(_pull)
+    _pull.clear()
+    _pull.update(busy=True, model=name, share=0, problem=None)
+
+    def go():
+        try:
+            if host:
+                other(host).sh(f"curl -sS -N -X POST http://127.0.0.1:11434/api/pull -d '{json.dumps({'model': name, 'stream': False})}' | tail -c 300", timeout=6 * 3600)
+                if not any(m["id"] == name for m in ollama(host)["models"]):
+                    raise TeacherError("the download failed")
+            else:
+                request = urllib.request.Request(Server().url + "/api/pull", json.dumps({"model": name}).encode(), {"Content-Type": "application/json"})
+                with urllib.request.urlopen(request, timeout=600) as answer:
+                    parts = {}
+                    for line in answer:
+                        said = json.loads(line)
+                        if said.get("error"):
+                            raise TeacherError(said["error"])
+                        if said.get("total"):
+                            parts[said.get("digest")] = said.get("completed", 0), said["total"]
+                            _pull["share"] = sum(a for a, _ in parts.values()) / sum(b for _, b in parts.values())
+            _pull.update(busy=False, share=1)
+        except (Exception, SystemExit) as error:
+            _pull.update(busy=False, problem=f"The download stopped: {str(error)[:200]}")
+    threading.Thread(target=go, daemon=True).start()
+    return dict(_pull)
+
+
+_signing = {"account": None, "attempt": None, "installing": False, "problem": None}
+
+
+def provider(q):
+    if q.get("account") not in accounts.PROVIDERS:
+        raise Refused("There is no such account.", 404)
+    return accounts.PROVIDERS[q["account"]]
+
+
+def connection(q):
+    """What the sign-in page has to show now."""
+    p, mine = provider(q), _signing["account"] == q["account"]
+    attempt = _signing["attempt"] if mine else None
+    return {"id": p.key, "name": p.name, "about": p.about, "note": p.note, "install_with": p.install, "here": accounts.has_browser(), **p.status(),
+            "installing": mine and _signing["installing"], "problem": _signing["problem"] if mine else None, "sign_in": attempt.state if attempt else None}
+
+
+def install(q):
+    p = provider(q)
+    if not _signing["installing"]:
+        _signing.update(account=p.key, attempt=None, installing=True, problem=None)
+
+        def go():
+            try:
+                p.add_program()
+            except (TeacherError, OSError) as error:
+                _signing["problem"] = str(error)
+            _signing["installing"] = False
+        threading.Thread(target=go, daemon=True).start()
+    return connection(q)
+
+
+def sign_in(q):
+    p = provider(q)
+    stop_sign_in(q)
+    _signing.update(account=p.key, problem=None, attempt=accounts.SignIn(p, here=bool(q.get("here"))))
+    return connection(q)
+
+
+def stop_sign_in(q):
+    if _signing["attempt"]:
+        _signing["attempt"].stop()
+        _signing["attempt"] = None
+    return {}
+
+
+def give_code(q):
+    attempt = _signing["attempt"]
+    if not attempt:
+        raise Refused("Start the sign-in again.")
+    try:
+        attempt.answer(str(q.get("code", "")))
+    except (ValueError, OSError) as error:
+        raise Refused(str(error)) from None
+    return connection(q)
+
+
+def sign_out(q):
+    p = provider(q)
+    p.sign_out()
+    p.status(fresh=True)
+    return connection(q)
+
+
+# --- projects ------------------------------------------------------------------------------------------------------------------------------
+
+def folder_of(name):
+    folder = projects_dir() / name
+    if not re.fullmatch(r"[\w][\w.-]*", name) or not (folder / "run.json").exists():
+        raise Refused("There is no such model.", 404)
+    return folder
+
+
+def phase(folder, state, job):
+    if (folder / "scorecard.json").exists():
+        return "finished"
+    return "training" if "plan" in state["done"] or state.get("answers") or job.get("want") == "train" or job.get("started") else "questions"
+
+
+def score(card):
+    first = next(iter(card["exam"].values()))
+    return first if len(card["exam"]) == 1 else min(card["exam"].values(), key=lambda m: m["accuracy"])
+
+
+def everything(_):
+    rows = []
+    for path in sorted(projects_dir().glob("*/run.json"), key=lambda p: -p.stat().st_mtime):
+        folder, state = path.parent, read_json(path)
+        job, card = read_json(folder / "job.json", {}), read_json(folder / "scorecard.json")
+        rows.append({"id": folder.name, "sentence": state["sentence"], "title": (card or {}).get("task", {}).get("title") or (read_json(folder / "task.json") or {}).get("title"),
+                     "phase": phase(folder, state, job), "running": jobs.running(folder), "problem": job.get("problem"), "accuracy": score(card)["accuracy"] if card else None, "old": bool(card) and "size" not in card})
+    return {"projects": rows, "settings": settings(), "ready": (home() / "settings.json").exists()}
+
+
+def project(name):
+    folder = folder_of(name)
+    state, job, running = read_json(folder / "run.json"), read_json(folder / "job.json", {}), jobs.running(folder)
+    out = {"id": name, "sentence": state["sentence"], "phase": phase(folder, state, job), "running": running, "problem": job.get("problem"), "wanted": job.get("want")}
+    if out["phase"] == "questions":
+        out.update(questions=read_json(folder / "questions.json") if "questions" in state["done"] else None, answers=read_json(folder / "drafts.json", []))
+    if out["phase"] == "training":
+        now = read_json(folder / "progress.json", {})
+        ready = now.get("step") != "install" if state.get("remote") else engine.installed()
+        out["steps"], out["left"] = timing.steps(state, now, running, state.get("training_guess", 300), ready)
+        out["log"] = (folder / "run.log").read_text(encoding="utf-8").splitlines()[-1][9:].strip() if (folder / "run.log").exists() else ""
+        out["waiting"] = running and not jobs.locked(folder) and jobs.locked(home(), "training.lock")
+    if out["phase"] == "finished":
+        out["card"], out["path"] = read_json(folder / "scorecard.json"), str(folder / "model" if (folder / "model").exists() else folder)
+        out["card"]["measured"] = score(out["card"])
+        out["changing"] = pick.is_pick(out["card"]["task"])
+    return out
+
+
+def make(q):
+    """A new project from the person's sentence. It begins by thinking of questions."""
+    sentence, s = " ".join(str(q.get("sentence", "")).split()), settings()
+    if len(sentence) < 8:
+        raise Refused("Describe in a sentence what it should decide.")
+    if not s["teacher"]:
+        raise Refused("Choose a teacher first.")
+    if q.get("instead"):        # the person went back and changed the sentence: the first try isn't needed any more
+        old = projects_dir() / str(q["instead"])
+        if (old / "run.json").exists() and re.fullmatch(r"[\w][\w.-]*", old.name):
+            state = read_json(old / "run.json")
+            if "plan" not in state["done"] and not state.get("answers"):
+                if state["sentence"] == sentence and state.get("no_search") == (not q.get("search", True)) and (state["teacher"], state["lead"]) == (s["teacher"], s["lead"]):
+                    return project(old.name)
+                jobs.stop(old)
+                shutil.rmtree(old, ignore_errors=True)
+    name = base = slug(sentence)
+    n = 1
+    while (projects_dir() / name).exists():
+        n += 1
+        name = f"{base}-{n}"
+    judged = machine.judge(facts(s["remote"]), s["limits"])
+    change_settings({"search": bool(q.get("search", True))})
+    folder = start(sentence, "quick", name, s["teacher"], no_search=not q.get("search", True), lead=s["lead"], limits=s["limits"], remote=s["remote"],
+                   ollama_there=bool(s["remote"] and s["ollama_there"]), training_guess=60 * judged["minutes"], size=judged["size"])
+    jobs.begin(folder, "questions")
+    return project(name)
+
+
+def answer(name, q):
+    """One answer. After the last one the training begins and needs nobody."""
+    folder = folder_of(name)
+    questions, drafts, n = read_json(folder / "questions.json", []), read_json(folder / "drafts.json", []), int(q.get("number", -1))
+    if phase(folder, read_json(folder / "run.json"), read_json(folder / "job.json", {})) != "questions":
+        raise Refused("The training has already begun, so answers can't be changed any more.")
+    if questions:
+        if not 0 <= n < len(questions):
+            raise Refused("There is no such question.")
+        listed = questions[n]["answers"]
+        said = listed[q["choice"]] if isinstance(q.get("choice"), int) and 0 <= q["choice"] < len(listed) else " ".join(str(q.get("text", "")).split())
+        if not said:
+            raise Refused("Choose an answer, or type your own.")
+        drafts += [None] * (len(questions) - len(drafts))
+        drafts[n] = {"question": questions[n]["question"], "answer": said[:1000]}
+        write_json(folder / "drafts.json", drafts)
+        if not all(drafts):
+            return project(name)
+        if n < len(questions) - 1 and not q.get("begin"):
+            return project(name)
+    jobs.begin(folder, "train")
+    return project(name)
+
+
+def pause(name, q):
+    folder = folder_of(name)
+    if not jobs.stop(folder):
+        raise Refused("It is still saving. Try again in a minute.")
+    return project(name)
+
+
+def go_on(name, q):
+    folder = folder_of(name)
+    if not jobs.running(folder):
+        state = read_json(folder / "run.json")
+        jobs.begin(folder, "questions" if phase(folder, state, read_json(folder / "job.json", {})) == "questions" else "train")
+    return project(name)
+
+
+def remove(name, q):
+    folder = folder_of(name)
+    jobs.stop(folder)
+    _model.put_away(name)
+    shutil.rmtree(folder)
+    return {}
+
+
+# --- trying a finished model ----------------------------------------------------------------------------------------------------------------
+
+class _Loaded:
+    """At most one model stays loaded between questions."""
+
+    def __init__(self):
+        self.lock, self.model, self.used = threading.Lock(), None, 0
+
+    def ask(self, name, texts, options):
+        with self.lock:
+            if not self.model or self.model.name != name:
+                self._close()
+                try:
+                    self.model = use.Model(name)
+                except (SystemExit, engine.EngineError) as error:
+                    raise Refused(str(error)) from None
+                threading.Thread(target=self._watch, daemon=True).start()
+            out = []
+            for text in texts:
+                try:
+                    out.append({"answers": self.model.decide(text, options)})
+                except ValueError as error:
+                    out.append({"problem": str(error)})
+                except (engine.EngineError, OSError) as error:
+                    if self.model.model.process.poll() is not None:
+                        self._close()
+                        raise Refused("The model stopped. Please try again.") from None
+                    out.append({"problem": "Too long: at most about 750 words." if "token" in str(error) else str(error)})
+            self.used = time.time()
+            return out
+
+    def _watch(self):
+        mine = self.model
+        while self.model is mine:
+            time.sleep(10)
+            with self.lock:
+                if self.model is mine and self.used and time.time() - self.used > IDLE:
+                    self._close()
+
+    def _close(self):
+        if self.model:
+            try:
+                self.model.close()
+            except OSError:
+                pass
+        self.model, self.used = None, 0
+
+    def put_away(self, name=None):
+        with self.lock:
+            if self.model and name in (None, self.model.name):
+                self._close()
+
+
+_model = _Loaded()
+
+
+def decide(name, q):
+    folder_of(name)
+    texts = [str(t) for t in q.get("texts") or []][:MOST_TEXTS]
+    if not texts:
+        raise Refused("Type a text first.")
+    return {"results": _model.ask(name, texts, [str(o) for o in q["options"]] if q.get("options") else None)}
+
+
+# --- the server --------------------------------------------------------------------------------------------------------------------------------
+
+LOOK = {"everything": everything, "teachers": teachers, "models": models, "connection": connection}
+DO = {"settings": change_settings, "machine": check_machine, "pull": pull, "install": install, "sign-in": sign_in, "stop-sign-in": stop_sign_in, "code": give_code, "sign-out": sign_out, "make": make}
+WITH = {"answer": answer, "pause": pause, "go-on": go_on, "remove": remove, "decide": decide}
+
+
+class Handler(BaseHTTPRequestHandler):
+    protocol_version, server_version, sys_version, key = "HTTP/1.1", "local-decider", "", ""
+
+    def log_message(self, *_):
+        pass
+
+    def send(self, code, body, kind="application/json; charset=utf-8", **headers):
+        body = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        for k, v in {"Content-Type": kind, "Content-Length": str(len(body)), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
+                     "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'", **{k.replace("_", "-"): v for k, v in headers.items()}}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    @property
+    def cookie(self):       # cookies are shared between ports, so the port is part of the name
+        return f"local-decider-{self.server.server_address[1]}"
+
+    def known(self):
+        given = re.search(rf"(?:^|; ){self.cookie}=([\w-]+)", self.headers.get("Cookie", ""))
+        return bool(given) and hmac.compare_digest(given[1], self.key)
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(url.query).items()}
+        if url.path == "/hello":
+            return self.send(200, {"app": "local-decider"})
+        if url.path == "/" and "key" in q:
+            if not hmac.compare_digest(q["key"].encode(), self.key.encode()):
+                return self.closed()
+            return self.send(303, b"", Location="/", Set_Cookie=f"{self.cookie}={self.key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
+        if not self.known():
+            return self.closed()
+        if url.path.startswith("/api/"):
+            return self.answer(url.path[5:], q, LOOK)
+        file = PAGES / ("index.html" if url.path == "/" else url.path[1:])
+        if file.parent != PAGES or file.suffix not in KINDS or not file.is_file():
+            return self.send(404, {"problem": "There is no such page."})
+        self.send(200, file.read_bytes(), KINDS[file.suffix])
+
+    def do_POST(self):
+        origin = self.headers.get("Origin")
+        size = int(self.headers.get("Content-Length") or 0)
+        if not self.known() or origin and urlparse(origin).netloc != self.headers.get("Host") or self.headers.get("Content-Type", "").split(";")[0] != "application/json" or size > 5_000_000:
+            self.close_connection = True
+            return self.send(403, {"problem": "Open the link that the app printed when it started."})
+        try:
+            q = json.loads(self.rfile.read(size) or b"{}")
+            assert isinstance(q, dict)
+        except (ValueError, AssertionError):
+            return self.send(400, {"problem": "That request couldn't be read."})
+        self.answer(urlparse(self.path).path[5:], q, DO)
+
+    def answer(self, what, q, table):
+        try:
+            part = what.split("/")
+            if part[0] == "project" and len(part) == 2 and table is LOOK:
+                return self.send(200, project(part[1]))
+            if part[0] == "project" and len(part) == 3 and table is DO and part[2] in WITH:
+                return self.send(200, WITH[part[2]](part[1], q))
+            if what not in table:
+                raise Refused("There is no such page.", 404)
+            self.send(200, table[what](q))
+        except Refused as error:
+            self.send(error.code, {"problem": str(error), **error.more})
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (Exception, SystemExit) as error:
+            print(f"{time.strftime('%H:%M:%S')} {what}: {type(error).__name__}: {error}", flush=True)
+            self.send(500, {"problem": f"Something went wrong: {str(error)[:300] or type(error).__name__}"})
+
+    def closed(self):
+        self.send(403, b"<!doctype html><meta name=viewport content='width=device-width'><title>Local Decider</title><p style='font:16px system-ui;max-width:32em;margin:20vh auto;padding:0 1em'>"
+                       b"To open Local Decider, use the link that the app printed when it started.", "text/html; charset=utf-8")
+
+
+def the_key():
+    path = home() / "web-key"
+    if not path.exists():
+        home().mkdir(parents=True, exist_ok=True)
+        with open(os.open(path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600), "w") as f:
+            f.write(secrets.token_urlsafe(24))
+    return path.read_text().strip()
+
+
+def already_open(port):
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/hello", timeout=2) as answer:
+            return json.loads(answer.read()).get("app") == "local-decider"
+    except (OSError, ValueError):
+        return False
+
+
+def server(address="127.0.0.1", port=0):
+    kind = type("Handler", (Handler,), {"key": the_key()})
+    for p in [port] if port else range(PORT, PORT + 20):
+        try:
+            made = ThreadingHTTPServer((address, p), kind)
+            made.daemon_threads = True
+            return made
+        except OSError as error:
+            problem = error
+    raise SystemExit(f"Can't open port {port or PORT}: {problem}")
+
+
+def serve(address="127.0.0.1", port=0, browser=True):
+    projects_dir().mkdir(parents=True, exist_ok=True)
+    open_it = lambda link: browser and accounts.has_browser() and webbrowser.open(link)
+    if already_open(port or PORT):
+        link = f"http://127.0.0.1:{port or PORT}/?key={the_key()}"
+        print(f"Local Decider is already open: {link}")
+        open_it(link)
+        return
+    s = server(address, port)
+    port = s.server_address[1]
+    link = f"http://{'127.0.0.1' if address in ('0.0.0.0', '127.0.0.1') else address}:{port}/?key={the_key()}"
+    jobs.carry_on()
+    print(f"Local Decider is open in your browser:\n\n  {link}\n\nKeep that link to yourself: whoever has it can use the app.", flush=True)
+    if address not in ("127.0.0.1", "localhost", "::1"):
+        print(f"Other computers can reach it as http://{socket.gethostname()}:{port}/?key=... The connection isn't encrypted, so only do this on a network you trust.", flush=True)
+    elif not accounts.has_browser():
+        print(f"Is your browser on another computer? Run this there, then open the same link:\n  ssh -L {port}:127.0.0.1:{port} {os.environ.get('USER', 'you')}@{socket.gethostname()}", flush=True)
+    print("Press Ctrl+C to close the app. A training that is running carries on.", flush=True)
+    open_it(link)
+    try:
+        s.serve_forever()
+    except KeyboardInterrupt:
+        print("\nClosed. Open it again with: local-decider")
+    finally:
+        _model.put_away()
+        s.server_close()

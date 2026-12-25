@@ -3,7 +3,7 @@ import json
 import random
 import time
 
-from . import ask, engine, examples, find, pick, plan, report
+from . import ask, engine, examples, find, pick, plan, remote, report, timing
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
 from .teacher import Server, TeacherError, ahead, connect
 
@@ -28,6 +28,12 @@ class Run:
         self.p.lock()
         self.address, self.restore, self._teacher, self._lead, self.engine, self.answer = address, restore, teacher, lead, engine_module, answer
         self._ollama, self._slow = False, False
+        if self.engine is engine:
+            engine.LIMITS.update(self.p.state.get("limits") or {})
+            if self.p.state.get("remote"):
+                self.engine = remote.Remote(self.p.state["remote"], self.p.dir.name)
+                if self.p.state.get("ollama_there"):
+                    self.address = self.engine.tunnel()
 
     # --- helpers
 
@@ -73,8 +79,8 @@ class Run:
         """Votes for every text. When the helper isn't sure of one, the lead model decides."""
         p, task = self.p, task or self.task
         if self.p.state.get("lead_labels"):
-            return examples.label_all(self.lead, task, texts, path.with_suffix(".lead.jsonl"), seed, p.log, 1, options)
-        votes = examples.label_all(self.teacher, task, texts, path, seed, p.log, options=options)
+            return examples.label_all(self.lead, task, texts, path.with_suffix(".lead.jsonl"), seed, p.log, 1, options, self.telling("answered"))
+        votes = examples.label_all(self.teacher, task, texts, path, seed, p.log, options=options, tell=self.telling("answered"))
         unsure = [i for i, v in enumerate(votes) if any(len(set(x)) > 1 for x in v.values())]
         if self.two and unsure:
             p.log(f"  the lead model settles {len(unsure)} doubtful ones")
@@ -118,9 +124,14 @@ class Run:
             return
         self.p.log(title)
         self.warn_if_slow()
-        start = time.time()
+        self.p.begin(name)
         info = work() or {}
-        self.p.finish(name, time.time() - start, **info)
+        self.p.finish(name, self.p.spent(), **info)
+
+    def telling(self, what, share=1.0):
+        """A function that notes how far the current step is, for the time left. `share`: how much of the rest of the step this part is."""
+        start = self.p.part
+        return lambda done, of: self.p.tell(start + (1 - start) * share * min(1, done / max(1, of)), what, min(done, of), of)
 
     @property
     def task(self):
@@ -158,13 +169,16 @@ class Run:
         state = self.p.state
         if "plan" in state["done"] or not self.answer:
             return
-        self.step("questions", "working out what to ask you", lambda: write_json(self.p.path("questions.json"), ask.questions(
-            self.lead, state["sentence"], self.changing(), self.seed("plan") + 60, self.p.log)))
+        self.think_of_questions()
         questions, answers = read_json(self.p.path("questions.json")), state.setdefault("answers", [])
         for n, q in enumerate(questions[len(answers):], len(answers) + 1):
             given = self.answer(q, n, len(questions))
             answers.append({"question": q["question"], "answer": given})
             self.p.save()
+
+    def think_of_questions(self):
+        self.step("questions", "working out what to ask you", lambda: write_json(self.p.path("questions.json"), ask.questions(
+            self.lead, self.p.state["sentence"], self.changing(), self.seed("plan") + 60, self.p.log)))
 
     def plan(self):
         sentence, seed, changing = self.p.state["sentence"], self.seed("plan") + 1, self.changing()
@@ -240,6 +254,7 @@ class Run:
         def chance(source, missing):        # how often a text from there has a missing answer; begins with the search's own sample
             here = looked.get(source, {})
             return (sum(here.get(n, 0) + 5 * given.get(source, {}).get(n, 0) for n in missing) + .5) / (sum(here.values()) + 5)
+        tell = self.telling("found", .9)
         while True:
             missing = [n for n in names if counts.get(n, 0) < fair]
             chances = {s: chance(s, missing) for s, w in waiting.items() if w}
@@ -264,6 +279,7 @@ class Run:
                         counts[a] = counts.get(a, 0) + 1
                         kept.append({**r, "first": a})
                 rounds += 1
+                tell(len(kept), need)
                 if rounds % 10 == 0:
                     self.p.log(f"  looked at {sum(sum(h.values()) for h in looked.values())}; kept {len(kept)}/{need}")
         return self.no_giveaway(kept, counts, fair)
@@ -340,9 +356,11 @@ class Run:
         def write(batch):
             specs = pick.specs(task, situations, name, batch, seed)
             return {"specs": specs, "pairs": pick.write_batch(self.teacher, task, specs, seed + batch, p.log)}
+        tell = self.telling("written", .55)
         for batch, line in ahead(self.teacher, write, range(len(batches), 3 * pairs // pick.WRITE_BATCH + 5)) if len(kept) < pairs else ():
             examples.append_line(raw, line)
             kept += pick.keep_new(usable(line), seen)
+            tell(2 * len(kept), want)
             if len(kept) >= pairs:
                 break
             if (batch + 1) % 10 == 0:
@@ -370,9 +388,11 @@ class Run:
         def write(batch):
             specs = examples.specs(task, situations, name, batch, seed, only, like)
             return specs, examples.write_batch(self.teacher, task, specs, seed + batch, p.log)
+        tell = self.telling("written", .55)
         for batch, (specs, texts) in ahead(self.teacher, write, range(len(written) // examples.WRITE_BATCH, 3 * want // examples.WRITE_BATCH + 5)) if len(kept) < want else ():
             examples.append_line(raw, {"specs": specs, "texts": texts})
             kept += examples.keep_new([{"text": t, "spec": s} for s, t in zip(specs, texts)], seen)
+            tell(len(kept), want)
             if len(kept) >= want:
                 break
             if (batch + 1) % 10 == 0:
@@ -419,7 +439,7 @@ class Run:
         return {"votes": votes, "answers": {k: x[0] for k, x in s.items()}, "shares": {k: x[1] for k, x in s.items()}, "clear": {k: x[2] for k, x in s.items()}}
 
     def gpu(self):
-        found = self.engine.free_gpu(self.ollama if self._teacher or self.engine is engine else None, self.p.log, self.size)
+        found = self.engine.free_gpu(self.ollama if self._teacher or hasattr(self.engine, "setup") else None, self.p.log, self.size)
         return found if found else (None, 0)
 
     def records(self, name, short=False):
@@ -444,7 +464,7 @@ class Run:
         self.engine.score(self.size, [(self.records("tuning"), self.p.path("tuning.untrained.json"))], gpu, self.p.path("engine.log"))
         right = report.share(self.judge("untrained", "tuning"))
         self.p.log(f"  the untrained model matches the teacher on {right:.0%} of tuning examples")
-        return {"accuracy": right}
+        return {"accuracy": right, "skip": right >= GOOD_ENOUGH and not self.p.state.get("always_train")}
 
     @property
     def skip_training(self):
@@ -454,7 +474,7 @@ class Run:
         gpu, free = self.gpu()
         if gpu is None:
             self.p.log("  there is no graphics card that can do this, so the processor does it; expect it to take a while")
-        self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, self.size, self.engine.epochs(len(self.rows("practice"))), self.p.state["seed"], self.p.path("engine.log"), self.p.log)
+        self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, self.size, self.engine.epochs(len(self.rows("practice"))), self.p.state["seed"], self.p.path("engine.log"), self.p.log, self.telling("practised", .97))
         self.engine.score(self.p.path("model"), self.trained_pairs("tuning"), gpu, self.p.path("engine.log"))
         right = report.share(self.judge("trained", "tuning"))
         self.p.log(f"  the trained model matches the teacher on {right:.0%} of tuning examples")
@@ -527,11 +547,22 @@ class Run:
         except Exception as error:   # the result matters more than this
             self.p.log(f"  couldn't: {error}")
 
+    def only_questions(self):
+        """For the browser: think of the questions, then end. The answers come later."""
+        try:
+            self.think_of_questions()
+        finally:
+            self.put_back()
+            if hasattr(self.engine, "hang_up"):
+                self.engine.hang_up()
+            self.p.unlock()
+
     def go(self):
         try:
             self.interview()
-            if self.engine is engine:
-                engine.setup(self.p.log)
+            if hasattr(self.engine, "setup") and not self.p.done("card") and not self.engine.installed():
+                self.p.state["done"].pop("install", None)
+                self.step("install", "getting the training program ready", lambda: self.engine.setup(self.p.log))
             self.step("plan", "planning the task", self.plan)
             self.step("real examples", "looking for real examples", self.look_for_real)
             self.step("tuning", "making the tuning set", lambda: self.make("tuning"))
@@ -546,8 +577,13 @@ class Run:
             self.step("choose", "choosing and calibrating", self.choose)
             self.step("exam", "taking the exam", self.exam)
             self.step("card", "writing the scorecard", self.card)
+            timing.remember(self.p.state)
+            if hasattr(self.engine, "tidy"):
+                self.engine.tidy()
         finally:
             self.put_back()
+            if hasattr(self.engine, "hang_up"):
+                self.engine.hang_up()
             self.p.unlock()
         return read_json(self.p.path("scorecard.json"))
 
@@ -561,13 +597,13 @@ def projects_dir():
     return home() / "projects"
 
 
-def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=False, size=None, no_search=False, lead=None):
+def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=False, size=None, no_search=False, lead=None, **more):
     """The folder for this sentence. The same sentence and mode give the same folder, so repeating a command continues it."""
     folder = projects_dir() / (name or f"{slug(sentence)}-{mode}")
     state = read_json(folder / "run.json")
     if state is None:
         folder.mkdir(parents=True, exist_ok=True)
-        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "lead": lead, "always_train": always_train, "size": size, "no_search": no_search, "done": {}})
+        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "lead": lead, "always_train": always_train, "size": size, "no_search": no_search, **more, "done": {}})
     elif state["sentence"] != sentence or state["mode"] != mode:
         raise SystemExit(f"{folder.name} already exists for another sentence or mode. Choose another --name.")
     return folder

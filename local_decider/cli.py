@@ -4,7 +4,7 @@ import json
 import sys
 import time
 
-from . import accounts, ask, engine, examples, pick, report
+from . import accounts, ask, engine, jobs, use
 from .run import MODES, Run, projects_dir, start
 from .store import read_json
 
@@ -62,39 +62,19 @@ def listing(a):
 
 
 def decide(a):
-    folder = find(a.name)
-    card, choice = read_json(folder / "scorecard.json"), read_json(folder / "choice.json")
-    if not card:
-        raise SystemExit(f"{a.name} isn't finished. Continue it with: local-decider resume {a.name}")
-    if "size" not in card:
-        raise SystemExit(f"{a.name} was made by an older version, whose models no longer run. Make it again with: local-decider make \"{card['task']['sentence']}\" --name another-name")
-    task, trained = read_json(folder / "task.json"), choice["model"] == "trained"
-    gpu = next((g[0] for g in engine.gpus() if g[1] > 3), None) if not a.cpu else None
-    model = engine.Decider(folder / "model" if trained else card["size"], gpu, folder / "engine.log")
-    short = gpu is None and (card.get("short") or {}).get("use")
-    settings, changing = card["short"] if short else card, pick.is_pick(task)
-    if changing and a.text is not None and len(set(a.options or [])) < max(2, len(a.options or [])):
-        raise SystemExit('This model picks from at least two different options that you give it: local-decider decide ' + a.name + ' "text" --options "first" "second"')
-    if a.options and not changing:
-        raise SystemExit("This model has its own fixed options, so leave out --options.")
-    try:
+    find(a.name)
+    if a.options and len(set(a.options)) < max(2, len(a.options)):
+        raise SystemExit("Give at least two different options.")
+    with use.Model(a.name, a.cpu) as model:
         for text in [a.text] if a.text is not None else (line.rstrip("\n") for line in sys.stdin):
             options = a.options
-            if changing and a.text is None and text.strip():
+            if model.changing and a.text is None and text.strip():
                 text, options = with_options(text)
-            if not text.strip():
-                raise SystemExit("There is nothing to decide on: the text is empty.")
-            record = examples.record(task, text, options=options)
-            got = model.ask(examples.shorten(record) if short else record)
-            answers = {}
-            for q in (examples.asked(q, options) for q in task["questions"]):
-                p = report.softmax(got["scores"][q["id"]], settings["temperature"])
-                best = max(p, key=p.get)
-                cutoff = settings["cutoffs"][q["id"]]
-                answers[q["id"]] = {"answer": best, "confidence": round(p[best], 4), "probabilities": {k: round(v, 4) for k, v in p.items()}, "needs_review": cutoff is None or p[best] < cutoff}
+            try:
+                answers = model.decide(text, options)
+            except ValueError as error:
+                raise SystemExit(f"{error}" + (f' For example: local-decider decide {a.name} "text" --options "first" "second"' if model.changing else "")) from None
             print(json.dumps({"model": a.name, "answers": answers}, ensure_ascii=False), flush=True)
-    finally:
-        model.close()
 
 
 def with_options(line):
@@ -154,6 +134,11 @@ def follow(attempt):
         time.sleep(.2)
 
 
+def opened(a):
+    from . import web
+    web.serve(a.address, a.port, not a.no_browser)
+
+
 def disconnect(a):
     p = accounts.PROVIDERS[a.account]
     if p.status(fresh=True)["signed_in"]:
@@ -165,13 +150,22 @@ def disconnect(a):
 
 def main(words=None):
     top = argparse.ArgumentParser(prog="local-decider", description=__doc__)
-    sub = top.add_subparsers(dest="command", required=True)
+    sub = top.add_subparsers(dest="command")
 
     def running(p):
         p.add_argument("--ollama", help="Ollama's address, if it isn't on this machine")
         p.add_argument("--no-restore", action="store_true", help="don't reload the models that were pinned in Ollama before")
         p.add_argument("--no-questions", action="store_true", help="don't ask anything; the teacher guesses what you mean")
 
+    p = sub.add_parser("open", help="open the app in your browser (also what happens without a command)")
+    p.add_argument("--port", type=int, default=0, help="default: 4870, or the next free one")
+    p.add_argument("--address", default="127.0.0.1", help="who can reach it. Default: only this computer")
+    p.add_argument("--no-browser", action="store_true", help="only show the address")
+    p.set_defaults(run=opened)
+    p = sub.add_parser("work")      # started by the browser app: one run in the background
+    p.add_argument("name")
+    p.add_argument("what", choices=["questions", "train"])
+    p.set_defaults(run=lambda a: jobs.work(a.name, a.what))
     p = sub.add_parser("make", help="make a decision model from one sentence")
     p.add_argument("sentence")
     p.add_argument("--mode", choices=MODES, default="quick", help="quick: 300 practice examples; full: 1,200")
@@ -206,7 +200,8 @@ def main(words=None):
     p.add_argument("account", choices=accounts.PROVIDERS)
     p.set_defaults(run=disconnect)
     sub.add_parser("setup", help="install the engine now instead of on the first run").set_defaults(run=lambda a: engine.setup())
-    a = top.parse_args(words)
+    words = sys.argv[1:] if words is None else words
+    a = top.parse_args(words or ["open"])
     try:
         a.run(a)
     except KeyboardInterrupt:

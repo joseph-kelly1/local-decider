@@ -198,7 +198,7 @@ Give exactly one answer for each input number."""
     return out
 
 
-def label_all(teacher, task, texts, path, seed, log, votes=VOTES, options=None):
+def label_all(teacher, task, texts, path, seed, log, votes=VOTES, options=None, tell=lambda done, of: None):
     """Votes for every text, saved after each request. Returns [{question id: [votes]}]. `options`: each text's own ones."""
     done = {(r["q"], r["vote"], r["first"]): r["answers"] for r in read_lines(path)}
     groups = list(label_groups(texts) if options is None else label_groups([t + "".join(o) for t, o in zip(texts, options)], pick.LABEL_BATCH))
@@ -221,6 +221,7 @@ def label_all(teacher, task, texts, path, seed, log, votes=VOTES, options=None):
                     raise SystemExit(f"{path} doesn't match the examples. Delete it and run again.")
                 for i, a in zip(group, done[key]):
                     out[i][q["id"]].append(a)
+        tell(group[-1] + 1, len(texts))
         if (g + 1) % 5 == 0 or g + 1 == len(groups):
             log(f"  labelled {group[-1] + 1}/{len(texts)}")
     return out

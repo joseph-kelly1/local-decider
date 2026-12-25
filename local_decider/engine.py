@@ -17,8 +17,13 @@ WORKER = str(Path(__file__).with_name("engine_worker.py"))
 PACKAGES = ["torch==2.8.0", "transformers==5.17.0", "tokenizers==0.23.2", "safetensors==0.8.0", "numpy"]
 # GB of graphics memory needed to train at all, and to train without the slower memory saving (measured, see experiments/deberta)
 NEEDS = {"large": (6, 10), "base": (3, 5)}
+RAM = 3, 7              # the same for ordinary memory when the processor does the training. With a graphics card it is always about the same
 RATE = {"large": 2e-5, "base": 3e-5}
 MOST_OPTIONS = 10       # with more, an example practises on its answer and some of the others, different ones each round: a third faster and just as good
+
+
+# what the person lets training use on this computer; 0 means everything
+LIMITS = {"gpu_gb": 0, "ram_gb": 0, "cores": 0}
 
 
 class EngineError(RuntimeError):
@@ -36,6 +41,21 @@ def engine_python():
     return Path(given).expanduser() if given else home() / "engine" / PACKAGES[0].replace("==", "-") / "bin" / "python"
 
 
+def find_uv():
+    """The program that installs the engine. It comes along as a dependency; one that is already there is used first."""
+    if shutil.which("uv"):
+        return shutil.which("uv")
+    try:
+        from uv import find_uv_bin
+        return find_uv_bin()
+    except (ImportError, FileNotFoundError):
+        return None
+
+
+def installed():
+    return engine_python().exists() and (bool(os.environ.get("LOCAL_DECIDER_ENGINE")) or (engine_python().parents[1] / "ready").exists())
+
+
 def setup(log=print):
     """Install the engine's own Python, PyTorch and transformers if they aren't there. Needs uv."""
     python = engine_python()
@@ -46,12 +66,13 @@ def setup(log=print):
     folder = python.parents[1]
     if (folder / "ready").exists():
         return
-    if not shutil.which("uv"):
+    uv = find_uv()
+    if not uv:
         raise SystemExit("Installing the engine needs uv, which isn't installed. See https://docs.astral.sh/uv/")
     log(f"installing the engine (once; {'about 7 GB' if gpus() else 'about 1 GB'})")
     # without a graphics card the ordinary Linux package would bring gigabytes that can't be used
     plain = ["--index", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match"] if sys.platform == "linux" and not gpus() else []
-    for step in (["uv", "venv", "-q", "--clear", "--python", "3.12", str(folder)], ["uv", "pip", "install", "-q", "--python", str(python), *PACKAGES, *plain]):
+    for step in ([uv, "venv", "-q", "--clear", "--python", "3.12", str(folder)], [uv, "pip", "install", "-q", "--python", str(python), *PACKAGES, *plain]):
         if subprocess.run(step).returncode:
             raise SystemExit(f"Installing the engine failed at: {' '.join(step[:3])}")
     (folder / "ready").touch()
@@ -73,25 +94,31 @@ def gpus():
     return sorted(((i, free / 1024, busy, total / 1024) for i, free, busy, total in rows if only is None or str(i) == only), key=lambda g: -g[1])
 
 
-def best_size():
+def allowed(gb):
+    """That many GB of a card, or less if the person set a limit."""
+    return min(gb, LIMITS["gpu_gb"] or gb)
+
+
+def best_size(cards=None):
     """The larger model if a graphics card here can train it, otherwise the smaller one."""
-    return "large" if max((g[3] for g in gpus()), default=0) >= NEEDS["large"][0] - .3 else "base"       # an "8 GB" card reports a little less
+    return "large" if max((allowed(g[3]) for g in (cards or gpus)()), default=0) >= NEEDS["large"][0] - .3 else "base"       # an "8 GB" card reports a little less
 
 
-def free_gpu(teacher, log, size, wait=1800):
+def free_gpu(teacher, log, size, wait=1800, cards=None):
     """Make room for training. Only ever unloads Ollama models, and only once the GPU is idle. None if no card is big enough."""
-    least, plenty = NEEDS[size]
-    if max((g[3] for g in gpus()), default=0) < least - .3:
+    (least, plenty), cards = NEEDS[size], cards or gpus
+    plenty = max(least, allowed(plenty))
+    if max((allowed(g[3]) for g in cards()), default=0) < least - .3:
         return None
     deadline = time.time() + wait
     while True:
-        index, free = gpus()[0][:2]
+        index, free = cards()[0][:2]
         loaded = teacher.loaded() if teacher and teacher.is_local else []
         if free >= plenty or not loaded and free >= least - .5:
-            return index, free
+            return index, allowed(free)
         ours = [m["name"] for m in loaded if m["name"].split(":latest")[0] == teacher.model.split(":latest")[0]] if loaded else []
         others = [m["name"] for m in loaded if m["name"] not in ours]
-        if others and all(max((g[2] for g in gpus()), default=0) < 10 for _ in range(5) if not time.sleep(1)):
+        if others and all(max((g[2] for g in cards()), default=0) < 10 for _ in range(5) if not time.sleep(1)):
             ours += others
         for name in ours:
             log(f"unloading {name} to free the GPU")
@@ -113,7 +140,7 @@ def _environment(gpu):
     python = engine_python()
     env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "CUDA_VISIBLE_DEVICES": "" if gpu is None else str(gpu)}
     if gpu is None:    # more threads than this slow each other down, and other programs need cores too
-        env.setdefault("OMP_NUM_THREADS", str(max(1, min(8, (os.cpu_count() or 2) // 2))))
+        env.setdefault("OMP_NUM_THREADS", str(LIMITS["cores"] or max(1, min(8, (os.cpu_count() or 2) // 2))))
     return env
 
 
@@ -122,11 +149,19 @@ def _run(args, gpu, logfile, on_line=lambda line: None):
         process = subprocess.Popen([str(engine_python()), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
                                    env=_environment(gpu), preexec_fn=_die_with_parent if os.name == "posix" else None)
         tail = []
-        for line in process.stdout:
-            out.write(line)
-            out.flush()
-            tail = (tail + [line])[-200:]
-            on_line(line)
+        try:
+            for line in process.stdout:
+                out.write(line)
+                out.flush()
+                tail = (tail + [line])[-200:]
+                on_line(line)
+        except BaseException:       # paused: let it save where it is, and don't leave it running alone
+            process.terminate()
+            try:
+                process.wait(60)
+            except subprocess.TimeoutExpired:
+                process.kill()
+            raise
     if process.wait():
         text = "".join(tail)
         if "out of memory" in text.lower():
@@ -150,22 +185,37 @@ def epochs(examples):
     return 4 if examples > 600 else 8
 
 
-def train(data, out, gpu, free, size, rounds, seed, logfile, log):
+def settings(data, side, gpu, free, size, rounds, seed):
+    lean = gpu is not None and free < NEEDS[size][1]
+    if gpu is None:     # what is worked on at once decides how much ordinary memory it takes; see RAM
+        ram = LIMITS["ram_gb"] or RAM[1]
+        room = {"room": 2048 if ram >= RAM[1] else 1024, "redo": ram < 4}
+    else:
+        room = {"room": 2048 if lean else 8192}
+    return {"data": str(data), "out": str(side), "model": size, "device": "cpu" if gpu is None else "cuda", "epochs": rounds, "rate": RATE[size], "seed": seed,
+            "lean": lean, **room, "freeze": True, "cap_gb": LIMITS["gpu_gb"] if gpu is not None else 0, "most_options": MOST_OPTIONS, "save_every": 600}
+
+
+def progress(log, on_step):
+    """What to do with every line the training prints."""
+    shown = [time.time()]
+
+    def read(line):
+        m = re.search(r"step (\d+)/(\d+)", line)
+        if m:
+            on_step(int(m[1]), int(m[2]))
+            if time.time() - shown[0] > 60:
+                shown[0] = time.time()
+                log(f"  training {100 * int(m[1]) // int(m[2])}%")
+    return read
+
+
+def train(data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None):
     """Train in a side folder, then rename, so a finished-looking folder is always finished. A stopped training goes on from
     its last safety copy, which long ones make every ten minutes."""
-    side, shown = out.with_name(out.name + ".part"), [time.time()]
+    side = out.with_name(out.name + ".part")
     side.mkdir(exist_ok=True)
-
-    def progress(line):
-        m = re.search(r"step (\d+)/(\d+)", line)
-        if m and time.time() - shown[0] > 60:
-            shown[0] = time.time()
-            log(f"  training {100 * int(m[1]) // int(m[2])}%")
-
-    lean = gpu is not None and free < NEEDS[size][1]
-    settings = {"data": str(data), "out": str(side), "model": size, "device": "cpu" if gpu is None else "cuda", "epochs": rounds, "rate": RATE[size], "seed": seed,
-                "lean": lean, "room": 2048 if lean or gpu is None else 8192, "freeze": True, "cap_gb": 0, "most_options": MOST_OPTIONS, "save_every": 600}
-    _run([WORKER, "train", json.dumps(settings)], gpu, logfile, progress)
+    _run([WORKER, "train", json.dumps(settings(data, side, gpu, free, size, rounds, seed))], gpu, logfile, progress(log, on_step))
     shutil.rmtree(out, ignore_errors=True)
     side.rename(out)
 
@@ -173,10 +223,10 @@ def train(data, out, gpu, free, size, rounds, seed, logfile, log):
 class Decider:
     """A loaded model that answers one input after another."""
 
-    def __init__(self, run, gpu, logfile):
+    def __init__(self, run, gpu, logfile, offline=True):
         self.err = open(logfile, "a", encoding="utf-8")
         self.process = subprocess.Popen([str(engine_python()), WORKER, "decide", str(run), "cpu" if gpu is None else "cuda"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=self.err, text=True, env={**_environment(gpu), "HF_HUB_OFFLINE": "1"}, preexec_fn=_die_with_parent if os.name == "posix" else None)
+                                        stderr=self.err, text=True, env={**_environment(gpu), **({"HF_HUB_OFFLINE": "1"} if offline else {})}, preexec_fn=_die_with_parent if os.name == "posix" else None)
         self._read(logfile)
 
     def _read(self, logfile=""):

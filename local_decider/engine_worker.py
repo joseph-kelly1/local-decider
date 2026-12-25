@@ -16,6 +16,7 @@ Only training needs "answer"; "target" replaces it when the teacher was split.
 import json
 import os
 import random
+import signal
 import sys
 import time
 
@@ -72,8 +73,8 @@ class Model:
                 part = order[at:at + max(1, self.room // len(pairs[order[at]]))]
                 try:
                     got = self.forward([pairs[i] for i in part]).tolist()
-                except t.OutOfMemoryError:
-                    if len(part) == 1:
+                except (t.OutOfMemoryError, RuntimeError, MemoryError) as error:
+                    if len(part) == 1 or not full(error):
                         raise
                     t.cuda.empty_cache()
                     self.room //= 2
@@ -82,6 +83,11 @@ class Model:
                     out[i] = z
                 at += len(part)
         return out
+
+
+def full(error):
+    """Was this because there is no more memory, on the graphics card or in the computer?"""
+    return isinstance(error, MemoryError) or "out of memory" in str(error).lower() or "allocate memory" in str(error).lower() or "bad_alloc" in str(error) or "could not create a primitive" in str(error)
 
 
 def by_question(record, scores):
@@ -204,7 +210,9 @@ class Trainer:
             try:
                 loss = sum(self.learn(g, len(batch)) for g in self.groups(batch))
                 break
-            except t.OutOfMemoryError:
+            except (t.OutOfMemoryError, RuntimeError, MemoryError) as error:
+                if not full(error):
+                    raise
                 self.opt.zero_grad(set_to_none=True)
                 if self.room <= 256 and self.redo:
                     raise
@@ -268,26 +276,31 @@ def train(a):
             trainer.recompute()
         del s
         print(f"continuing at step {first}/{steps}", flush=True)
-    kept = time.time()
+    kept, asked = time.time(), []
+    for kind in (signal.SIGTERM, signal.SIGINT):        # asked to stop: save after this step, then end
+        signal.signal(kind, lambda *_: asked.append(1))
     for n in range(first, steps):
         epoch, at = divmod(n, per_epoch)
         order = random.Random(f"{a['seed']}/{epoch}").sample(range(len(records)), len(records))[at * BATCH:(at + 1) * BATCH]
         rng = random.Random(f"{a['seed']}/{n}")
         loss = trainer.step([prepared(model, records[i], rng, a["most_options"]) for i in order], a["rate"] * min((n + 1) / (.1 * steps), (steps - n) / (.9 * steps)))
         print(f"step {n + 1}/{steps} loss {loss:.4f} seconds {before + time.time() - start:.0f}", flush=True)
-        if time.time() - kept > a["save_every"] and n + 1 < steps:
+        if (time.time() - kept > a["save_every"] or asked) and n + 1 < steps:
             torch.save({"net": model.net.state_dict(), "opt": trainer.opt.state_dict(), "scaler": trainer.scaler.state_dict(), "rng": torch.get_rng_state(),
                         "cuda": torch.cuda.get_rng_state() if a["device"] == "cuda" else None, "step": n + 1, "seconds": before + time.time() - start, "room": trainer.room, "redo": trainer.redo}, saved + ".part")
             os.replace(saved + ".part", saved)
             kept = time.time()
-    peak = torch.cuda.max_memory_reserved() / 2**30 if a["device"] == "cuda" else 0
+            if asked:
+                sys.exit("paused; everything so far is saved")
+    import resource
+    peak, ram = torch.cuda.max_memory_reserved() / 2**30 if a["device"] == "cuda" else 0, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2**20 if sys.platform == "linux" else 2**30)
     model.net.half().save_pretrained(a["out"])
     model.tok.save_pretrained(a["out"])
     if os.path.exists(saved):
         os.remove(saved)
     with open(os.path.join(a["out"], "decider.json"), "w", encoding="utf-8") as f:
-        json.dump({"base": SIZES.get(a["model"], [a["model"]]), "seconds": round(before + time.time() - start, 1), "peak_gb": round(peak, 2), "settings": {k: v for k, v in a.items() if k not in ("data", "out")}}, f, indent=1)
-    print(json.dumps({"trained": True, "peak_gb": round(peak, 2), "room": trainer.room}), flush=True)
+        json.dump({"base": SIZES.get(a["model"], [a["model"]]), "seconds": round(before + time.time() - start, 1), "peak_gb": round(peak, 2), "peak_ram_gb": round(ram, 2), "settings": {k: v for k, v in a.items() if k not in ("data", "out")}}, f, indent=1)
+    print(json.dumps({"trained": True, "peak_gb": round(peak, 2), "peak_ram_gb": round(ram, 2), "room": trainer.room}), flush=True)
 
 
 def main():

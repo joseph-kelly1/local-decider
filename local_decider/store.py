@@ -70,6 +70,7 @@ class Project:
         self.dir = Path(folder)
         self.dir.mkdir(parents=True, exist_ok=True)
         self.state = read_json(self.dir / "run.json", {"done": {}})
+        self.now, self.part, self._told = {}, 0.0, 0.0
 
     def path(self, name):
         return self.dir / name
@@ -83,6 +84,29 @@ class Project:
     def finish(self, step, seconds, **info):
         self.state["done"][step] = {"seconds": round(seconds, 1), **info}
         self.save()
+
+    # how far the current step is, for whoever is watching: {"step", "earlier" seconds, "began", "at", "part" done, "from", "what", "done", "of"}
+
+    def begin(self, step):
+        before = read_json(self.dir / "progress.json", {})
+        earlier = before["earlier"] + before["at"] - before["began"] if before.get("step") == step else 0
+        self.now, self.part = {"step": step, "earlier": earlier, "began": time.time(), "at": time.time(), "part": 0, "from": None}, 0.0
+        write_json(self.dir / "progress.json", self.now)
+
+    def tell(self, part, what="", done=None, of=None):
+        """`part`: how much of the step is done, 0 to 1. Written at most once a second."""
+        self.part = max(self.part, min(1, part))
+        if not self.now:
+            return
+        if self.now["from"] is None:      # a continued step starts further on; what it did before says nothing about the speed now
+            self.now["from"] = self.part
+        self.now.update(part=round(self.part, 4), what=what, done=done, of=of, at=time.time())
+        if time.time() - self._told > 1:
+            self._told = time.time()
+            write_json(self.dir / "progress.json", self.now)
+
+    def spent(self):
+        return self.now["earlier"] + time.time() - self.now["began"]
 
     def log(self, message):
         line = f"{time.strftime('%H:%M:%S')} {message}"

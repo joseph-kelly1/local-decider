@@ -1,0 +1,102 @@
+"""Checks training on another computer against a throw-away Docker container with a password login. Not part of the ordinary tests:
+it needs Docker, downloads about 1.5 GB into the container and takes some minutes.    python -m tests.ssh_check [keep]"""
+import json, os, subprocess, sys, tempfile, threading, time      # noqa: E401
+from pathlib import Path
+
+HOME = tempfile.mkdtemp(prefix="ld-ssh-")
+os.environ["LOCAL_DECIDER_HOME"] = HOME
+from local_decider import engine, machine, remote, store          # noqa: E402
+
+NAME, PORT, WORD = "local-decider-ssh-check", "2299", "correct horse"
+sh = lambda *a, **k: subprocess.run(a, check=True, capture_output=True, text=True, **k).stdout
+began = time.time()
+say = lambda *a: print(f"{time.time() - began:5.0f}s", *a, flush=True)
+Q = {"q": {"ask": "What is it about?", "options": {"billing": "money", "delivery": "parcels", "returns": None}}}
+TEXTS = [("I was charged twice.", "billing"), ("Where is my parcel?", "delivery"), ("I want to send these back.", "returns")]
+ROWS = [{"text": t, "questions": {"q": {**Q["q"], "answer": a}}} for t, a in TEXTS * 8]
+
+
+def refused(work, kind, words):
+    try:
+        work()
+    except kind as error:
+        assert words in str(error), error
+        return
+    raise AssertionError(f"should have been refused: {words}")
+
+
+def main():
+    subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
+    sh("docker", "run", "-d", "--name", NAME, "--cpus", "8", "-p", f"127.0.0.1:{PORT}:22", "python:3.12-slim-bookworm", "sh", "-c",
+       "apt-get update -qq && apt-get install -qq -y openssh-server curl procps >/dev/null && useradd -m -s /bin/bash sam && echo 'sam:" + WORD + "' | chpasswd && mkdir -p /run/sshd && exec /usr/sbin/sshd -D")
+    there = remote.Remote(f"sam@127.0.0.1:{PORT}", "try")
+    there.common += ["-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR"]
+    for _ in range(90):
+        try:
+            there.sh("true")
+        except remote.NeedsPassword:
+            break
+        except remote.Lost:
+            time.sleep(1)
+    say("asks for a password")
+    refused(lambda: there.let_in("wrong"), remote.NeedsPassword, "weren't accepted")
+    there.let_in(WORD)
+    there.let_in(WORD)      # twice must not add the key twice
+    assert there.sh("grep -c local-decider ~/.ssh/authorized_keys").strip() == "1"
+    assert not any(WORD.encode() in p.read_bytes() for p in Path(HOME).rglob("*") if p.is_file()), "the password was written down"
+    judged = machine.judge(there.look())
+    say("let in; it says:", judged["title"], [r["text"] for r in judged["rows"]])
+    there.setup(say)
+    say("installed")
+    assert there.installed()
+    d = Path(HOME)
+    (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in ROWS))
+    steps, log = [], d / "engine.log"
+    # the connection drops while it trains, and the first run here is stopped and started again
+    def drop():
+        while len(steps) < 2:
+            time.sleep(.2)
+        there.sh("true")
+        sh("docker", "network", "disconnect", "bridge", NAME)
+        say("cable pulled at step", steps[-1])
+        time.sleep(25)
+        sh("docker", "network", "connect", "bridge", NAME)
+        say("cable back")
+    threading.Thread(target=drop, daemon=True).start()
+    there.train(d / "rows.jsonl", d / "model", None, 0, "base", 3, 1, log, say, lambda n, of: steps.append((n, of)))
+    assert steps[-1][0] == steps[-1][1] and [s[0] for s in steps] == sorted({s[0] for s in steps}), steps
+    say("trained and copied back", sorted(p.name for p in (d / "model").iterdir()))
+
+    class Pause(KeyboardInterrupt):
+        pass
+    seen = []
+
+    def stop(n, of):
+        seen.append(n)
+        if n == 3 and len(seen) == 3:
+            raise Pause
+    try:
+        there.train(d / "rows.jsonl", d / "again", None, 0, "base", 3, 2, log, say, stop)
+    except Pause:
+        say("paused; still running there:", there.sh("pgrep -fc 'engine_worker.py trai[n]' || true").strip())
+    there.train(d / "rows.jsonl", d / "again", None, 0, "base", 3, 2, log, say, stop)
+    assert "continuing at step" in log.read_text() and seen[3] > 3, seen
+    say("carried on at step", seen[3])
+    there.score(d / "model", [(d / "rows.jsonl", d / "scores.json")], None, log)
+    right = [max(r["q"], key=r["q"].get) == x["questions"]["q"]["answer"] for r, x in zip(store.read_json(d / "scores.json")["rows"], ROWS)]
+    say(f"scored there: {sum(right)} of {len(right)} right")
+    assert sum(right) > 20
+    there.tidy()
+    assert there.sh(f"ls ~/{remote.HOME}/work").strip() == ""
+    there.forget()
+    there.hang_up()
+    refused(lambda: remote.Remote(f"sam@127.0.0.1:{PORT}").sh("true"), engine.EngineError, "")
+    say("tidied up and the key removed. All good")
+
+
+try:
+    main()
+finally:
+    if "keep" not in sys.argv:
+        subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
+        subprocess.run(["rm", "-rf", HOME])
