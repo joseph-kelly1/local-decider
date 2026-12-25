@@ -209,7 +209,16 @@ Same server, now with 32 CPU cores and little other load. 84 Banking77 messages 
 - Exam examples come from separate requests with different scenarios. Near-duplicates may not cross between sets.
 - The exam is never used to choose what to train on next.
 - Unclear examples stay in the exam and are reported separately. Dropping them would make the score look too good.
-- If the user supplied real labelled examples, those form the exam first, and any extras go to training.
+
+### Real examples from public datasets
+
+Before anything is written, the app looks for real texts of the same kind in the public dataset library of Hugging Face. The teacher picks the datasets, labels what fits, and then writes only what is missing. When options change with each input, the questions and their options are taken from there too. The person can switch this off.
+
+- **When they are used:** only if at most a quarter of the answers are short of real examples. Otherwise looking real gives the answer away, which made models worse ([results](experiments/found/README.md)).
+- **Licences:** only datasets with an open licence. The scorecard lists each source and says when a licence asks for the same terms on the texts.
+- **What leaves the computer:** a few general search words. Names, numbers, addresses and company names that the person typed are taken out first.
+- **What comes in is untrusted.** It arrives as plain text, none of it is run, and the teacher sees it only as numbered material with fixed choices for an answer.
+- **Personal details** in the texts, such as names, phone numbers and email addresses, are swapped for made-up ones. This is done by rules and by the teacher, so it can miss some.
 
 ## The automatic run
 
