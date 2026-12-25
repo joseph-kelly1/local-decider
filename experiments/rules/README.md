@@ -1,6 +1,6 @@
 # Do clearer rules make the teacher better?
 
-**Status: 2026-12-25. Clearer rules help, but the teacher can't find out by itself what is unclear. Correcting a few real texts does work. The app does neither yet, and the first trained models are being made.**
+**Status: 2026-12-25. Clearer rules help, but the teacher can't find out by itself what is unclear. Correcting a few real texts does work. The app does neither yet. For the trained model, practice texts that are like the real ones matter most: more than Opus 5.6 instead of Gemma, and more than the size of the model.**
 
 On the two weakest sorting tasks, more than half of the trained model's mistakes (64% and 56%) were ones Gemma makes too. Many came from vague rules in the plan: it called a "thing" a physical object, so a question about a colour didn't count as one.
 
@@ -51,8 +51,45 @@ The person sees real texts with Gemma's answer filled in and corrects the wrong 
 - **This is the best case.** The texts looked over come from the same collection as the exam. Texts found online will differ more.
 - We tried several ideas on the same scored half, so a final claim needs fresh data.
 
-## Two faults this uncovered, both fixed
+## What the trained models gain
 
+One run each, checked on the same halves (293 questions, 281 complaints). Changes under about 4 points can be chance.
+
+| | Question types | Complaints |
+|---|---|---|
+| As the app does it now | 79.5% | 73.0% |
+| With 24 texts corrected by the person | 80.5% | 75.8% |
+| 1,200 practice examples instead of 300 | 82.3% | not run |
+| Both | 84.0%, but see below | not run |
+
+In the last run the app rewrote its rules halfway and lost the 24 texts, so most examples were labelled without them.
+
+## Gemma against Opus 5.6 as the teacher
+
+Question types. Each planned, wrote and labelled 300 practice examples by itself, without texts from the internet. None of their questions is in the human set.
+
+| | Gemma | Opus 5.6 |
+|---|---|---|
+| The teacher's own labels agree with people | 87.0% | **93.2%** |
+| **The trained small model** | 81.2% | 82.6% (-3.8 to +6.5) |
+| Time for the examples | 11 min | 9 min |
+
+Gemma labelled 89.1% like people when it followed Opus's plan. Opus may know this public dataset.
+
+**Better labels hardly reached the small model.** So we trained the same small model on real questions, labelled by people, from the same collection as the exam (none of them is in the scored half):
+
+| Practice questions | Right |
+|---|---|
+| 300 made up by Opus | 82.6% |
+| 293 real ones from people | 89.8% |
+| 1,043 real ones from people | **95.9%** |
+
+- **The small model can learn this task.** A bigger model isn't what is missing.
+- **What is missing is practice texts that look like the real ones,** and enough of them. This is the best case, since practice and exam come from one collection.
+
+## Faults this uncovered, all fixed
+
+- With a Claude account as the teacher, the app couldn't write any examples: Claude refuses field names with spaces.
 - The plan called the input "a question or prompt, by a user or system", and the search then brought in instructions for AI models.
 - Words in one of our own questions ("sending money to others") could add an answer "other" that nobody asked for.
 
@@ -66,5 +103,7 @@ The person sees real texts with Gemma's answer filled in and corrects the wrong 
 | `where.py` | answers added to a plan, against a plan made from them |
 | `review.py` | the person corrects a few texts |
 | `trained.py` | trains a model from a plan with and without those texts |
+| `versus.py`, `label.py` | Gemma or Opus as the teacher; how well each labels. Opus uses the signed-in Claude account |
+| `ceiling.py` | the small model with practice questions from people |
 
 They need the data of [`../deberta`](../deberta/README.md).

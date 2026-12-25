@@ -4,6 +4,18 @@ Newest first.
 
 ## 2026-12-25
 
+- **Practice texts that look like the real ones matter most.** On question types ([details](experiments/rules/README.md)), one run each:
+
+  | Practice examples | Trained model right |
+  |---|---|
+  | 300 written by Gemma | 81.2% |
+  | 300 written by Opus 5.6 | 82.6% |
+  | 1,200, most found online, labelled by Gemma | 82.3% |
+  | 293 real ones, labelled by people | 89.8% |
+  | 1,043 real ones, labelled by people | **95.9%** |
+
+  - The last two come from the same collection as the exam, so they are the best case. They show that the small model can learn this, so a bigger one isn't what is missing.
+  - Opus labels much better than Gemma (93.2% against 87.0%), but little of that reached the trained model.
 - **Fixed: with a Claude account as the teacher, the app couldn't write any examples.** Claude refuses field names with spaces, and the stand-in used in the tests didn't. Found with the first real run, and checked with a real request.
 - **Clearer rules make Gemma a better teacher.** More than half of the model's mistakes on complaints and question types are ones Gemma makes too, often because the plan's definitions are vague. With clearer ones Gemma agrees with people on 81.5% of complaints instead of 75.6%, and on 91.3% of questions instead of 86.3% ([details](experiments/rules/README.md)). The app doesn't do this by itself yet, and no model has been trained with it.
   - **Gemma can't find out by itself what is unclear.** Questions made from real texts didn't help: it makes the same mistakes every time and doesn't know it.
