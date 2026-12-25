@@ -19,7 +19,16 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - run: sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist && sleep 2 && python -m tests.ssh_check here
+      - name: let this user in over SSH
+        run: |
+          sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist || true
+          sudo dseditgroup -o edit -a "$USER" -t user com.apple.access_ssh || true
+          chmod go-w ~; ls -lde ~ ~/.ssh; sudo grep -v "^#" /etc/ssh/sshd_config /etc/ssh/sshd_config.d/* | grep -v ":$" || true
+      - run: python -m tests.ssh_check here
+      - if: failure()
+        run: |
+          ssh -v -o BatchMode=yes -i "$(ls -td /var/folders/*/*/T/ld-ssh-*/login-key | head -1)" "$USER@127.0.0.1" true 2>&1 | tail -25
+          wc -l ~/.ssh/authorized_keys; sudo log show --last 3m --predicate 'process == "sshd" OR process == "sshd-session"' | tail -20
   check:
     strategy:
       fail-fast: false

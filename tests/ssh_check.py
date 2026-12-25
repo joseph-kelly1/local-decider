@@ -55,7 +55,7 @@ def this_one():
     keys = Path.home() / ".ssh/authorized_keys"
     keys.parent.mkdir(mode=0o700, exist_ok=True)
     with open(keys, "a") as f:
-        f.write(remote.key().with_name("login-key.pub").read_text())
+        f.write("\n" + remote.key().with_name("login-key.pub").read_text())
     keys.chmod(0o600)
     return remote.Remote(f"{getpass.getuser()}@127.0.0.1", "try")
 
