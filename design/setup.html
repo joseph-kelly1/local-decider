@@ -11,10 +11,10 @@
 .stage{border:1px solid var(--border,#e4e4e7);border-radius:12px;overflow:hidden;margin:0 auto;height:680px;transition:max-width .2s}
 .stage.phone{max-width:390px}
 /* ---- the design ---- */
-.app{--bg:#f7f7f4;--fg:#26251e;--body:#5a5852;--soft:#6f6c62;--card:#fff;--line:#e6e5e0;--strong:#cfcdc4;--tint:#efeee8;--badge:#e6e5e0;--go:#2563eb;--go-down:#1d4ed8;--good:#1f8a65;--bad:#cf2d56;
+.app{--bg:#f7f7f4;--fg:#26251e;--body:#5a5852;--soft:#6f6c62;--card:#fff;--line:#e6e5e0;--strong:#cfcdc4;--tint:#efeee8;--badge:#e6e5e0;--go:#26251e;--go-down:#46443a;--on:#fff;--good:#1f8a65;--bad:#cf2d56;
  --think:#dfa88f;--find:#9fc9a2;--read:#9fbbe0;--write:#c0a8dd;--done:#c08532;
  container-type:inline-size;height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px/1.5 Inter,system-ui,"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
-.dark .app{--bg:#1a1915;--fg:#f2f1ea;--body:#bab7ab;--soft:#a09c92;--card:#23221d;--line:#35342d;--strong:#4b4940;--tint:#2b2a24;--badge:#3a3931;--good:#5cc09b;--bad:#f0698a}
+.dark .app{--bg:#1a1915;--fg:#f2f1ea;--body:#bab7ab;--soft:#a09c92;--card:#23221d;--line:#35342d;--strong:#4b4940;--tint:#2b2a24;--badge:#3a3931;--good:#5cc09b;--bad:#f0698a;--go:#f2f1ea;--go-down:#d5d3c8;--on:#1a1915}
 .app *{box-sizing:border-box}
 .top{display:grid;grid-template-columns:110px 1fr 110px;align-items:center;height:64px;padding:0 20px;flex:none}
 .back{justify-self:start;font:500 14px/1.4 inherit;font-family:inherit;color:var(--body);background:none;border:0;border-radius:8px;padding:8px 10px;cursor:pointer}
@@ -32,7 +32,7 @@
 .go{display:flex;gap:18px;align-items:center;margin-top:28px;flex-wrap:wrap}
 .btn{white-space:nowrap;font:inherit;font-size:14px;font-weight:500;line-height:1;border-radius:8px;padding:0 18px;height:40px;border:1px solid var(--strong);background:var(--card);color:var(--fg);cursor:pointer}
 .btn:hover{border-color:var(--fg)}
-.btn.main{background:var(--go);border-color:var(--go);color:#fff}
+.btn.main{background:var(--go);border-color:var(--go);color:var(--on)}
 .btn.main:hover,.btn.main:active{background:var(--go-down);border-color:var(--go-down)}
 .btn.small{height:36px;padding:0 14px}
 .link{font:inherit;font-size:14px;font-weight:500;background:none;border:0;color:var(--fg);cursor:pointer;padding:8px 0;border-bottom:1px solid transparent}
