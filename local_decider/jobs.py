@@ -4,6 +4,7 @@ job.json in the project folder says what should be happening: {"want": "question
 import os
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -54,10 +55,24 @@ def stop(folder, wait=90):
 
 def carry_on():
     """After this app or the computer was restarted: continue what was going on."""
-    for path in sorted(projects_dir().glob("*/job.json")):
+    def stopped(path):
         job = read_json(path, {})
-        if job.get("want") and not job.get("problem") and not running(path.parent):
-            begin(path.parent, job["want"])
+        return bool(job.get("want") and not job.get("problem") and not running(path.parent))
+    going = []
+    for path in sorted(projects_dir().glob("*/job.json")):
+        if stopped(path):
+            begin(path.parent, read_json(path)["want"])
+        else:
+            going.append(path)
+
+    def look_again():       # one that was just killed can seem to run for a moment longer
+        for _ in range(20):
+            time.sleep(1)
+            for path in [p for p in going if p.exists() and stopped(p)]:
+                going.remove(path)
+                begin(path.parent, read_json(path)["want"])
+    if going:
+        threading.Thread(target=look_again, daemon=True).start()
 
 
 def note(folder, **new):

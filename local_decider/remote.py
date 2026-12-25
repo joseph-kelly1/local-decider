@@ -69,7 +69,7 @@ class Remote:
 
     def __init__(self, host, project="check"):
         self.host, self.port = address(host)
-        self.work, self._sockets, self._tunnel, self._python = f"{HOME}/work/{project}", tempfile.mkdtemp(prefix="ld-"), None, None
+        self.work, self._sockets, self._tunnel, self._python = f"{HOME}/work/{project}", tempfile.mkdtemp(prefix="ld-", dir=None if system.WINDOWS else "/tmp"), None, None       # a short path: ssh allows about 100 characters
         self.common = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "StrictHostKeyChecking=accept-new",
                        *([] if system.WINDOWS else ["-o", "ControlMaster=auto", "-o", f"ControlPath={self._sockets}/%C", "-o", "ControlPersist=60"]), *(["-p", self.port] if self.port else [])]
         if (home() / "login-key").exists():

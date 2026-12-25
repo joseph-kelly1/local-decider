@@ -59,14 +59,15 @@ class App(unittest.TestCase):
         self.assertEqual(code, status, said[:500])
         return json.loads(said)
 
-    def until(self, name, good, seconds=60):
+    def until(self, name, good, seconds=30):
         end = time.time() + seconds
         while time.time() < end:
             p = self.ask("project/" + name)
             if good(p):
                 return p
             time.sleep(.05)
-        self.fail(f"waited too long: {p}")
+        folder = self.home / "projects" / name
+        self.fail(f"waited too long: {p}\n{(folder / 'job.json').read_text()}\n{(folder / 'job.log').read_text()[-3000:]}")
 
     def begin(self, sentence="Sort messages from customers"):
         self.ask("settings", {"teacher": "gemma4:26b-a4b"})
@@ -144,6 +145,22 @@ class App(unittest.TestCase):
         self.assertTrue(self.ask("project/" + name)["running"])       # it carries on by itself
         self.until(name, lambda p: p["phase"] == "finished")
 
+    def test_carries_on_when_the_killed_run_takes_a_moment_to_go(self):
+        folder = self.home / "projects" / "slow"
+        folder.mkdir(parents=True)
+        (folder / "job.json").write_text(json.dumps({"want": "train", "problem": None, "pid": None}))
+        begun = []
+        with mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": str(self.home)}), mock.patch.object(jobs, "begin", lambda f, what: begun.append((f.name, what))), open(folder / ".lock", "w") as held:
+            system.lock(held)
+            jobs.carry_on()
+            self.assertEqual(begun, [])
+            held.close()
+            for _ in range(60):
+                time.sleep(.05)
+                if begun:
+                    break
+        self.assertEqual(begun, [("slow", "train")])
+
     def test_going_back_and_problems(self):
         self.ask("make", {"sentence": "Sort my messages", "search": True}, status=400)       # no teacher yet
         self.ask("settings", {"teacher": "gemma4:26b-a4b"})
@@ -177,8 +194,9 @@ class Parts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             made = ["ssh-keygen", "-q", "-t", "ed25519", "-N", "abc12", "-f", str(Path(tmp, "k"))]
             subprocess.run(made, check=True, stdin=subprocess.DEVNULL)
+            inbuilt = Path("C:/Windows/System32/OpenSSH/ssh-keygen.exe")      # the one on ordinary Windows computers; Git brings another
             for given, good in (("abc12", True), ("wrong", False)):
-                done = subprocess.run(["ssh-keygen", "-y", "-f", str(Path(tmp, "k"))], env={**os.environ, **remote.asker(tmp, given)}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **system.alone())
+                done = subprocess.run([str(inbuilt) if inbuilt.exists() else "ssh-keygen", "-y", "-f", str(Path(tmp, "k"))], env={**os.environ, **remote.asker(tmp, given)}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **system.alone())
                 self.assertEqual(done.returncode == 0, good, done.stderr)
             helper = remote.asker(tmp, word)
             self.assertEqual(subprocess.run([helper["SSH_ASKPASS"], "Password: "], env={**os.environ, **helper}, capture_output=True).stdout.decode().rstrip("\n"), word)

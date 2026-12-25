@@ -1,6 +1,7 @@
 """Checks training on another computer against a throw-away Docker container with a password login. Not part of the ordinary tests:
-it needs Docker, downloads about 1.5 GB into the container and takes some minutes.    python -m tests.ssh_check [keep]"""
-import json, os, subprocess, sys, tempfile, threading, time      # noqa: E401
+it needs Docker, downloads about 1.5 GB into the container and takes some minutes.    python -m tests.ssh_check [keep]
+"here" instead uses this very computer over SSH; only for a machine that nobody uses."""
+import getpass, json, os, subprocess, sys, tempfile, threading, time      # noqa: E401
 from pathlib import Path
 
 HOME = tempfile.mkdtemp(prefix="ld-ssh-")
@@ -25,7 +26,8 @@ def refused(work, kind, words):
     raise AssertionError(f"should have been refused: {words}")
 
 
-def main():
+def container():
+    """A computer with a password login that has never seen us."""
     subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
     subprocess.run(["ssh-keygen", "-R", f"[127.0.0.1]:{PORT}"], capture_output=True)       # the container of an earlier check
     sh("docker", "run", "-d", "--name", NAME, "--cpus", "8", "-p", f"127.0.0.1:{PORT}:22", "python:3.12-slim-bookworm", "sh", "-c",
@@ -45,6 +47,22 @@ def main():
     there.let_in(WORD)      # twice must not add the key twice
     assert there.sh("grep -c local-decider ~/.ssh/authorized_keys").strip() == "1"
     assert not any(WORD.encode() in p.read_bytes() for p in Path(HOME).rglob("*") if p.is_file()), "the password was written down"
+    return there
+
+
+def this_one():
+    """The computer that runs the check, reached over SSH like any other. For GitHub's Macs: it adds a login key."""
+    keys = Path.home() / ".ssh/authorized_keys"
+    keys.parent.mkdir(mode=0o700, exist_ok=True)
+    with open(keys, "a") as f:
+        f.write(remote.key().with_name("login-key.pub").read_text())
+    keys.chmod(0o600)
+    return remote.Remote(f"{getpass.getuser()}@127.0.0.1", "try")
+
+
+def main():
+    here = "here" in sys.argv
+    there = this_one() if here else container()
     judged = machine.judge(there.look())
     say("let in; it says:", judged["title"], [r["text"] for r in judged["rows"]])
     there.setup(say)
@@ -63,7 +81,8 @@ def main():
         time.sleep(25)
         sh("docker", "network", "connect", "bridge", NAME)
         say("cable back")
-    threading.Thread(target=drop, daemon=True).start()
+    if not here:
+        threading.Thread(target=drop, daemon=True).start()
     there.train(d / "rows.jsonl", d / "model", None, 0, "base", 3, 1, log, say, lambda n, of: steps.append((n, of)))
     assert steps[-1][0] == steps[-1][1] and [s[0] for s in steps] == sorted({s[0] for s in steps}), steps
     say("trained and copied back", sorted(p.name for p in (d / "model").iterdir()))
@@ -91,13 +110,13 @@ def main():
     assert there.sh(f"ls ~/{remote.HOME}/work").strip() == ""
     there.forget()
     there.hang_up()
-    refused(lambda: remote.Remote(f"sam@127.0.0.1:{PORT}").sh("true"), engine.EngineError, "")
+    refused(lambda: remote.Remote(there.host + (f":{there.port}" if there.port else "")).sh("true"), engine.EngineError, "")
     say("tidied up and the key removed. All good")
 
 
 try:
     main()
 finally:
-    if "keep" not in sys.argv:
+    if not {"keep", "here"} & set(sys.argv):
         subprocess.run(["docker", "rm", "-f", NAME], capture_output=True)
         subprocess.run(["rm", "-rf", HOME])

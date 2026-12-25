@@ -3,13 +3,23 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: ["try-*"]
-    paths: [local_decider/engine.py, local_decider/engine_worker.py, local_decider/accounts.py, local_decider/system.py, local_decider/jobs.py, local_decider/web.py, tests/system_check.py, tests/whole_check.py, .github/workflows/system.yml]
+    paths: [local_decider/engine.py, local_decider/engine_worker.py, local_decider/accounts.py, local_decider/system.py, local_decider/jobs.py, local_decider/web.py, local_decider/remote.py, tests/ssh_check.py, tests/system_check.py, tests/whole_check.py, .github/workflows/system.yml]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
+  # a Mac that connects to a Mac
+  ssh:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: sudo launchctl load -w /System/Library/LaunchDaemons/ssh.plist && sleep 2 && python -m tests.ssh_check here
   check:
     strategy:
       fail-fast: false
