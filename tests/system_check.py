@@ -5,7 +5,7 @@ Both install things. Set LOCAL_DECIDER_HOME for the first one; don't run the sec
 import json, os, subprocess, sys, tempfile, time      # noqa: E401
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT)); sys.stdout.reconfigure(errors="replace")
 from local_decider import accounts, engine, machine      # noqa: E402
 from local_decider.store import home                      # noqa: E402
 

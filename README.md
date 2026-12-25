@@ -2,7 +2,7 @@
 
 **Describe a decision in one sentence and answer a few questions. Get a small model that makes it on your own computer.**
 
-> **Status: early, but it works.** From one sentence each, it made models that reach about 91% on voice commands, 92% on bank messages and 92 to 94% on spam texts, checked against people's labels. Messy texts are harder: on real complaints with 9 topics it got only 65%, while its own score said 83%. It needs Linux, and it is English only. Signing in with an AI account is built but hasn't been tried with a real one.
+> **Status: early, but it works.** From one sentence each, it made models that reach about 91% on voice commands, 92% on bank messages and 92 to 94% on spam texts, checked against people's labels. Messy texts are harder: on real complaints with 9 topics it got only 65%, while its own score said 83%. It is English only. Signing in with an AI account is built but hasn't been tried with a real one.
 
 For example: "Sort support messages into billing, shipping or returns."
 
@@ -18,7 +18,9 @@ A larger "teacher" model asks you a few important questions, such as which team 
 
 ## Try it
 
-You need Linux and [uv](https://docs.astral.sh/uv/). An NVIDIA card with 6 GB or more trains the better, larger model. Without one the app trains a smaller model on the processor, which is slower and less accurate. It can also train on another computer of yours.
+You need [uv](https://docs.astral.sh/uv/) and one of these: Linux, Windows, or a Mac with an Apple chip. An NVIDIA card with 6 GB or more trains the better, larger model. Without one the app trains a smaller model on the processor, which is slower and less accurate. It can also train on another computer of yours that runs Linux or macOS.
+
+It was built on Linux. On macOS and Windows every test passes on GitHub's machines, including a small real training, but no complete run has been done there yet.
 
 ```bash
 uv tool install git+https://github.com/joseph-kelly1/local-decider

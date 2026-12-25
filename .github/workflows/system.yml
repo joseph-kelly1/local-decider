@@ -2,6 +2,7 @@ name: engine and sign-in programs
 on:
   workflow_dispatch:
   push:
+    branches-ignore: ["try-*"]
     paths: [local_decider/engine.py, local_decider/engine_worker.py, local_decider/accounts.py, local_decider/system.py, tests/system_check.py, .github/workflows/system.yml]
 permissions:
   contents: read

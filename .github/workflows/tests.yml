@@ -1,6 +1,7 @@
 name: tests
 on:
   push:
+    branches-ignore: ["try-*"]
   workflow_dispatch:
 permissions:
   contents: read

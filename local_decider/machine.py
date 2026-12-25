@@ -113,7 +113,7 @@ def judge(found, limits=None):
 
 def usual_cores(cores):
     """More threads than this slow each other down, and other programs need cores too."""
-    return max(1, min(8, cores // 2))
+    return max(1, min(8, (cores + 1) // 2))
 
 
 def training_minutes(size, gpu_gb, cores, examples=300):
