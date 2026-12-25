@@ -42,7 +42,7 @@ Gemma disagreed with itself on 23% of its own Minecraft situations, against 10% 
 
 ## Next
 
-Test whether **real inputs** close the gap: people's texts, labelled by Gemma. If they do, the app needs a way to get real examples, either from the user or by looking them up.
+Real questions labelled by Gemma did close much of the gap: 58.2% with 300 and 63.7% with 1,200. Real stories with questions written by Gemma did not (38.7%). See [engines](../engines/README.md).
 
 ## Run it
 
@@ -55,3 +55,4 @@ Download `valid.csv` and `train.csv` from Cosmos QA's `data` folder to `data/cos
 | `teacher_score.py` | scores Gemma on the 600 |
 | `ceiling.py` | trains on people's examples instead of Gemma's |
 | `hidden.py` | scores a model on the 600 with the stories hidden |
+| `real.py` | trains on real questions, or real stories, with Gemma's answers |
