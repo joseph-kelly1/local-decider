@@ -5,7 +5,7 @@ import time
 
 from . import ask, engine, examples, find, pick, plan, report
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
-from .teacher import Server, ahead, connect
+from .teacher import Server, TeacherError, ahead, connect
 
 MODES = {   # examples per set
     "quick": {"practice": 300, "tuning": 200, "exam": 300},
@@ -27,7 +27,7 @@ class Run:
         self.p = Project(folder)
         self.p.lock()
         self.address, self.restore, self._teacher, self._lead, self.engine, self.answer = address, restore, teacher, lead, engine_module, answer
-        self._ollama = False
+        self._ollama, self._slow = False, False
 
     # --- helpers
 
@@ -102,10 +102,22 @@ class Run:
             write_jsonl(self.p.path("tuning.rows.jsonl"), [{**r, **self.settled(self.task, v, r.get("options"))} for r, v in zip(rows, votes)])
         return {"agree": round(agree, 3), "of": len(some)}
 
+    def warn_if_slow(self):
+        """Ollama can lose the graphics card while it runs, for example in Docker after a system update. It then says nothing and gets very slow."""
+        if self._slow or not self._teacher or not getattr(self._teacher, "is_local", False) or not self.engine.gpus():
+            return
+        try:
+            if any(m["name"] == self._teacher.model and m.get("size") and not m.get("size_vram") for m in self._teacher.loaded()):
+                self._slow = True
+                self.p.log("  careful: Ollama isn't using the graphics card, so this will be very slow. Restarting Ollama usually helps; this run can be stopped and continued.")
+        except TeacherError:
+            pass
+
     def step(self, name, title, work):
         if self.p.done(name):
             return
         self.p.log(title)
+        self.warn_if_slow()
         start = time.time()
         info = work() or {}
         self.p.finish(name, time.time() - start, **info)

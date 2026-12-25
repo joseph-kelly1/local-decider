@@ -78,6 +78,9 @@ class FakeEngine:
     def best_size(self):
         return "large"
 
+    def gpus(self):
+        return [(0, 16, 0, 16)]
+
     def epochs(self, examples):
         return 8
 

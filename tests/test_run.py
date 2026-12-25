@@ -166,6 +166,16 @@ class RunTest(unittest.TestCase):
             self.assertGreater(helper.calls, lead.calls if name == "careful" else 0)
             self.assertIn("strong", (folder / "scorecard.md").read_text())
 
+    def test_a_teacher_that_lost_the_graphics_card_is_noticed(self):
+        slow = FakeTeacher()
+        slow.is_local, slow.loaded, said = True, lambda: [{"name": "fake", "size": 9, "size_vram": 0}], []
+        r = Run(start("sort", name="slow"), teacher=slow, engine_module=FakeEngine())
+        with mock.patch.object(r.p, "log", said.append):
+            r.warn_if_slow()
+            r.warn_if_slow()
+        self.assertEqual(len([m for m in said if "isn't using the graphics card" in m]), 1)
+        r.p.unlock()
+
     def test_deciding_from_the_command_line(self):
         class Decider:
             def __init__(self, *a):
