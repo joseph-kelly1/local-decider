@@ -2,8 +2,9 @@
 import argparse
 import json
 import sys
+import time
 
-from . import ask, engine, examples, pick, report
+from . import accounts, ask, engine, examples, pick, report
 from .run import MODES, Run, projects_dir, start
 from .store import read_json
 
@@ -16,7 +17,7 @@ def find(name):
 
 
 def make(a):
-    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size, a.no_search)
+    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size, a.no_search, a.lead)
     finish(folder, a)
 
 
@@ -110,6 +111,58 @@ def with_options(line):
     return text, options
 
 
+def connect(a):
+    """Sign in with an AI account through the provider's own program. Without a name: what is connected."""
+    if not a.account:
+        for key, p in accounts.PROVIDERS.items():
+            s = p.status()
+            print(f"{key:9} {p.name:8} {'connected' + (f' ({s["plan"]})' if s['plan'] else '') if s['signed_in'] else 'not connected'}")
+        return
+    p = accounts.PROVIDERS[a.account]
+    print(f"{p.about}\nThis app never sees your password or login.\n\nWorth knowing: {p.note}\n")
+    if not p.path():
+        if input(f"{p.name}'s program ({p.program}) isn't installed. Install it with the official installer? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise SystemExit("Nothing was changed.")
+        p.add_program(print)
+    if not p.status(fresh=True)["signed_in"]:
+        attempt = accounts.SignIn(p, here=not a.elsewhere and accounts.has_browser())
+        try:
+            follow(attempt)
+        finally:
+            attempt.stop()
+    models = ", ".join(f"{a.account}:{m['id']}" for m in p.models())
+    print(f"{p.name} is connected. Models: {models}\nUse one like this: local-decider make \"...\" --teacher {a.account}:{p.suggested('helper')} --lead {a.account}:{p.suggested('lead')}")
+
+
+def follow(attempt):
+    """Show what the person has to do until the sign-in is over."""
+    shown = False
+    while True:
+        s = attempt.state
+        if s["phase"] == "failed":
+            raise SystemExit(s["message"])
+        if s["phase"] in ("done", "stopped"):
+            return
+        if s["phase"] == "waiting" and not shown:
+            shown = True
+            print(f"Open this page and sign in:\n\n  {s['url']}\n" + (f"\nType this code there: {s['code']}\n" if s["code"] else ""))
+            while attempt.state["wants_code"]:
+                try:
+                    attempt.answer(input("Paste the code from that page: "))
+                except ValueError as error:
+                    print(error)
+        time.sleep(.2)
+
+
+def disconnect(a):
+    p = accounts.PROVIDERS[a.account]
+    if p.status(fresh=True)["signed_in"]:
+        if input(f"This signs {p.program} out for everything on this computer that uses it, not only this app. Go on? [y/N] ").strip().lower() not in ("y", "yes"):
+            raise SystemExit("Nothing was changed.")
+        p.sign_out()
+    print(f"{p.name} is not connected.")
+
+
 def main(words=None):
     top = argparse.ArgumentParser(prog="local-decider", description=__doc__)
     sub = top.add_subparsers(dest="command", required=True)
@@ -123,7 +176,8 @@ def main(words=None):
     p.add_argument("sentence")
     p.add_argument("--mode", choices=MODES, default="quick", help="quick: 300 practice examples; full: 1,200")
     p.add_argument("--name", help="project name (default: from the sentence)")
-    p.add_argument("--teacher", help="the Ollama model that writes and labels the examples")
+    p.add_argument("--teacher", help="the model that writes and labels the examples: one in Ollama, or an account such as claude:sonnet")
+    p.add_argument("--lead", help="a stronger model that asks the questions, plans and checks the teacher's work (default: the teacher)")
     p.add_argument("--size", choices=engine.SIZES, help="large: more accurate. base: about four times faster without a graphics card. Default: large if this machine's graphics card can train it")
     p.add_argument("--no-search", action="store_true", help="don't look for real examples in public datasets; the teacher writes everything")
     p.add_argument("--seed", type=int, default=1)
@@ -144,12 +198,21 @@ def main(words=None):
     p.add_argument("name")
     p.set_defaults(run=show)
     sub.add_parser("list", help="list projects").set_defaults(run=listing)
+    p = sub.add_parser("connect", help="use your Claude, ChatGPT or Google account as the teacher")
+    p.add_argument("account", nargs="?", choices=accounts.PROVIDERS)
+    p.add_argument("--elsewhere", action="store_true", help="your web browser is on another computer than this one")
+    p.set_defaults(run=connect)
+    p = sub.add_parser("disconnect", help="sign out of an account")
+    p.add_argument("account", choices=accounts.PROVIDERS)
+    p.set_defaults(run=disconnect)
     sub.add_parser("setup", help="install the engine now instead of on the first run").set_defaults(run=lambda a: engine.setup())
     a = top.parse_args(words)
     try:
         a.run(a)
     except KeyboardInterrupt:
         raise SystemExit("\nStopped. Everything so far is saved.") from None
+    except accounts.TeacherError as error:
+        raise SystemExit(str(error)) from None
     except engine.EngineError as error:
         raise SystemExit(f"The engine failed: {error}") from None
 

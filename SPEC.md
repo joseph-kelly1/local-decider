@@ -95,48 +95,27 @@ Text input only, with one to three questions per task: **yes/no**, **pick one**,
 
 ## Connecting a teacher
 
-The connect screen shows one **Connect** button per provider. The user signs in with their own account on the provider's own page. API keys are under "Advanced".
+A teacher is a model in **Ollama** (free, private, found automatically) or somebody's own **Claude**, **ChatGPT** or **Google** account. The accounts work the way [T3 Code](https://github.com/pingdotgg/t3code) does it: the app runs the provider's official program and that program's own sign-in.
 
-| Button | What happens behind it |
-|---|---|
-| **ChatGPT** | [OpenAI's sign-in for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source) (preview). Nothing to install. An existing Codex sign-in also works. |
-| **Claude** | Runs the official Claude Code program and its own sign-in |
-| **Google Antigravity** | Runs the official Antigravity program (`agy`) and its own sign-in |
-| **OpenRouter** | [One-click sign-in](https://openrouter.ai/docs/guides/overview/auth/oauth) |
-| **Hugging Face** | [Sign-in with the `inference-api` permission](https://huggingface.co/docs/hub/oauth) |
-| **Ollama** | No account; found automatically if local, otherwise an address |
-| Advanced: API key | Anthropic, or any OpenAI-compatible address |
+| Account | Official program | Sign-in on this computer | When the browser is on another computer |
+|---|---|---|---|
+| **Claude** | Claude Code (`claude`) | The page reports back by itself | The page shows a code to paste |
+| **ChatGPT** | Codex (`codex`) | The page reports back by itself | The app shows a code to type on the page |
+| **Google** | Antigravity (`agy`) | The page shows a code to paste | The same |
 
-If Claude Code, Codex or Antigravity is already signed in on the machine, the app finds it and connects without another sign-in.
+If the program is already signed in, nothing has to be done. If it is missing, the app offers to install it with the provider's own installer.
 
-**Rules for connections that run a provider's program (Claude Code, Codex, Antigravity)**
-- If the program is missing, Connect installs it from the provider's official source, then starts its own sign-in.
-- Run it unmodified, through its supported non-interactive interface.
-- Never read, copy, store or forward its login tokens. That could get users banned.
-- Give it whole jobs, such as "write 25 examples for this task", rather than using it as a stand-in for a raw model API.
-- Turn off its tools and file access where possible, and check its output against our own schema.
-- When a plan limit is reached, pause and resume later, or switch to another connected account.
+**Rules for these connections**
+- Run the program unmodified, through its supported commands for use without a window.
+- Never read, copy, store or forward its login tokens. A one-time code is passed straight to the program and never logged.
+- Only show sign-in addresses that belong to the provider.
+- Drop API keys from the program's environment, so that nothing is billed to another account by surprise.
+- Give it whole jobs, such as "write 10 examples for this task". Turn off its tools where it allows that, start it in an empty folder, and check every answer against our own schema.
+- When the plan's limit is reached, wait and carry on by itself.
 
-**What each provider allows**
+**One model or two.** One model can do everything. Or a stronger **lead** asks the user the questions, plans, writes the rules, picks the datasets, settles every example the other one isn't sure of, and checks 40 of the sure ones. The cheaper **helper** writes the examples and labels them. If the two agree on fewer than 9 of 10, the lead labels everything itself. A quick run takes about 270 requests in all.
 
-| Provider | Position | Open concern |
-|---|---|---|
-| OpenAI | Codex sign-in [is allowed in local or open-source apps, but not commercial or hosted ones](https://learn.chatgpt.com/docs/app-server). OpenAI recommends the newer ChatGPT sign-in. | The newer sign-in is a preview |
-| Anthropic | Apps [can't offer their own Claude login, but can run unmodified Claude Code that the user signs in to](https://code.claude.com/docs/en/legal-and-compliance), under its Commercial Terms | Plan limits assume "ordinary, individual usage" |
-| Google | Its terms [permit wrapping unmodified Antigravity, headless use, and calling it from another tool](https://antigravity.google/terms) | They forbid using it as "a raw model proxy" or "inference backend", which bulk example writing could resemble |
-
-Antigravity also collects interactions to improve Google's products, depending on plan and settings. The connect screen should say so.
-
-**Before release, ask Anthropic and Google whether unattended example writing is acceptable.** Each connection can be switched off separately if the answer is no.
-
-**ChatGPT details that affect the design**
-- Requests must be streamed and can't set `temperature`, so variety has to come from the prompts.
-- When the plan's usage limit is reached, the run pauses and resumes by itself later.
-- The sign-in returns to the computer running the browser. If the app runs on a separate server, the user must sign in locally and transfer the credentials. OpenRouter and Hugging Face offer code-based sign-in, which is easier there.
-
-**Credentials** go in the operating system's keychain, or a user-only file if there isn't one. They never appear in logs, projects or exports. "Disconnect" deletes them.
-
-**Cost:** paid connections have a default spending limit. At the limit, the app stops requesting examples and finishes with what it has.
+**Later:** OpenRouter, Hugging Face and plain API keys. A spending limit comes with them, because only those cost money per request.
 
 ## Privacy
 
@@ -145,15 +124,14 @@ Antigravity also collects interactions to improve Google's products, depending o
 
 ## Provider terms on training
 
-| Teacher | What its terms say |
-|---|---|
-| OpenAI API | [Allows training classifiers on output if they are not distributed or sold to others](https://openai.com/policies/services-agreement/) |
-| ChatGPT personal plans | [Bars using output to develop models that compete with OpenAI](https://openai.com/policies/terms-of-use/). We found no classifier exception like the API's. **Check with OpenAI before release.** |
-| Anthropic | [Allows specialized classifiers that don't compete with its models](https://support.claude.com/en/articles/12326764-can-i-use-my-outputs-to-train-an-ai-model) |
-| Google Antigravity | Not checked yet for training on output; **check before release** |
-| Open-weight models | Depends on each model's licence; the simplest choice for models people want to share |
+Read on 2026-12-25. This is not legal advice. The connect page says the short version, and the user decides about their own account.
 
-The app records which teacher made each model and shows a short note on export if sharing may be restricted. This is not legal advice.
+| Teacher | What its terms say about training on its answers |
+|---|---|
+| Claude | The [usage policy](https://www.anthropic.com/legal/aup) of December 2026 asks for permission before training an AI model on answers. An older [help page](https://support.claude.com/en/articles/12326764-can-i-use-my-outputs-to-train-an-ai-model) allows small classifiers that don't compete with Claude. |
+| ChatGPT personal plans | [No models that compete with OpenAI](https://openai.com/policies/terms-of-use/), and no automatic extraction of answers. Classifiers aren't mentioned. The [API agreement](https://openai.com/policies/services-agreement/) does allow them if they aren't given to others. |
+| Google | The [general terms](https://policies.google.com/terms) name "using AI-generated content from our services to develop machine learning models" as misuse. Antigravity may also use what is sent to improve Google's products, depending on the settings. |
+| Open-weight models | Depends on each model's licence; the simplest choice for models people want to share |
 
 ## Sharing the GPU
 
@@ -174,7 +152,7 @@ Because no person checks the answers, labelling must be stricter:
 3. **All agree:** use it.
 4. **Split:** use the split as the training target, so the model learns to be unsure on unclear cases. Report how common these are.
 5. If the answer can be calculated, code decides instead of the teacher.
-6. If a second teacher is connected, it labels too. A different model is a better check than asking the same one twice.
+6. If there is a lead and a helper, the lead checks the helper's labels. A different model is a better check than asking the same one twice.
 
 **M0 showed why this matters:** relabelling overruled the writer on 353 of 1,360 examples. In about a third of its batches, the teacher had lost its place and written messages for the wrong option.
 
@@ -306,8 +284,7 @@ The scorecard covers only the trained questions and options. Responses to anythi
 Browser UI
    |
 App server ---- SQLite + project folders
-   |---- Connections: ChatGPT/Codex, Claude Code, Antigravity, OpenRouter,
-   |                 Hugging Face, Ollama, API keys
+   |---- Teachers: Ollama, Claude Code, Codex, Antigravity
    |---- Job runner: resumable steps, one job per GPU
    '---- Engine interface: score, train, calibrate, serve
               '---- DeBERTa engine (separate managed environment)
@@ -374,5 +351,4 @@ Images or audio, web browsing or game control, reinforcement learning, multi-GPU
 
 - Final name
 - Demo dataset, chosen in M0
-- OpenAI's position on classifiers trained through ChatGPT plan sign-in
-- Anthropic's and Google's positions on unattended example writing through a personal plan
+- Whether Anthropic, OpenAI and Google accept small classifiers made through personal plans

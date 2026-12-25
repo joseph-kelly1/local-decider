@@ -13,7 +13,7 @@ class FakeTeacher:
     model, is_local = "fake", False
 
     def __init__(self, question="choice", die_after=None, split=.1):
-        self.question, self.die_after, self.split, self.calls = question, die_after, split, 0
+        self.question, self.die_after, self.split, self.calls, self.mixes_up = question, die_after, split, 0, {}
 
     def loaded(self):
         return []
@@ -60,6 +60,7 @@ class FakeTeacher:
         if "enum" in schema:    # labelling: read the answer the text gives away, sometimes disagree
             line = re.search(rf"^\[{key}\] (.*)$", prompt, re.M)
             right = next((n for n in schema["enum"] if line and f"about-{n}" in line[1]), schema["enum"][0])
+            right = self.mixes_up.get(right, right)
             return rng.choice(schema["enum"]) if rng.random() < self.split else right
         answer = key.split(". ", 1)[-1].replace("_", " ")
         return " ".join(rng.choices(WORDS, k=8)) + f" about-{answer}"

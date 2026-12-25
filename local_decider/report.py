@@ -134,7 +134,7 @@ def scorecard(card):
         if rows:
             out += ["", f"## {title}", ""]
             out += [f"- \"{' '.join(j['text'].split())[:200]}\" → **{j['pick']}** ({pct(j['sure'])} sure)" + ("" if j["right"] else f"; the teacher said {j['answer']}") for j in rows]
-    out += ["", "## How it was made", "", f"- Teacher: `{card['teacher']}`. Base model: `{card['base']}`",
+    out += ["", "## How it was made", "", f"- {teachers(card)}. Base model: `{card['base']}`",
             f"- {card['practice']} practice, {card['tuning']} tuning and {card['exam_size']} exam examples; {made_of(card)}" if card["trained"] else "- Not trained: " + card["why_untrained"],
             f"- About {card['ms_each']:.0f} ms per decision on this machine's {'GPU' if card['device'] == 'gpu' else 'processor'}", f"- Time: {card['minutes']:.0f} minutes"]
     if card.get("sources"):
@@ -143,6 +143,12 @@ def scorecard(card):
         if any("-sa" in d["licence"] or d["licence"] in ("odbl", "cdla-sharing-1.0") for d in card["sources"]):
             out += ["", "If you pass on the example texts themselves, some of these ask you to name the source and use the same licence."]
     return "\n".join(out) + "\n"
+
+
+def teachers(card):
+    if not card.get("lead"):
+        return f"Teacher: `{card['teacher']}`"
+    return (f"Planned and checked by `{card['lead']}`. The examples come from `{card['teacher']}`, " + ("labelled by the first because the two disagreed too often" if card.get("lead_labels") else f"and the two agreed on {pct(card['helper_agrees'])} of a sample"))
 
 
 def made_of(card):

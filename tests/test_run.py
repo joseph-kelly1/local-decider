@@ -151,6 +151,21 @@ class RunTest(unittest.TestCase):
         self.assertFalse((folder / "situations.jsonl").exists())        # nothing had to be written
         self.assertEqual([len(store.read_lines(folder / f"{s}.rows.jsonl")) > 24 for s in examples.SETS], [True] * 3)
 
+    def test_a_lead_and_a_helper(self):
+        """The lead settles what the helper isn't sure of, and labels everything if the helper errs too often."""
+        for name, mixes_up, lead_labels in (("careful", {}, False), ("careless", {"green": "red"}, True)):
+            folder = start("sort", name=name)
+            helper, lead = FakeTeacher(), FakeTeacher(split=0)
+            lead.model, helper.at_once, helper.mixes_up = "strong", 4, mixes_up
+            r = Run(folder, teacher=helper, lead=lead, engine_module=FakeEngine())
+            r.p.state["overrides"] = SMALL
+            card = r.go()
+            self.assertEqual((card["lead"], card["lead_labels"]), ("strong", lead_labels))
+            wrong = [x for s in examples.SETS for x in store.read_lines(folder / f"{s}.rows.jsonl") if f"about-{x['answers']['main_one']}" not in x["text"]]
+            self.assertLess(len(wrong), 5)
+            self.assertGreater(helper.calls, lead.calls if name == "careful" else 0)
+            self.assertIn("strong", (folder / "scorecard.md").read_text())
+
     def test_deciding_from_the_command_line(self):
         class Decider:
             def __init__(self, *a):
