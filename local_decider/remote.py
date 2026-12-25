@@ -272,7 +272,7 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
         script = f"cd ~/{self.work} || exit 1\necho $$ > pid\n{env} {self.python} engine_worker.py {words} > log 2>&1 & child=$!\ntrap 'kill -TERM $child' TERM\nwait $child; code=$?\nwhile kill -0 $child 2>/dev/null; do wait $child; code=$?; done\n" + (f"if [ $code = 0 ]; then {then}; code=$?; fi\n" if then else "") + "echo $code > code\n"
         same = self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill -0 $(cat pid 2>/dev/null) 2>/dev/null && cmp -s - job.sh && echo yes || true", script.encode())).strip() == "yes"
         if not same:
-            self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill $(cat pid 2>/dev/null) 2>/dev/null && sleep 5; rm -f code log pid; cat > job.sh; (trap "" HUP; exec $(command -v setsid) sh job.sh > job.out 2>&1 < /dev/null &)", script.encode()))
+            self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill $(cat pid 2>/dev/null) 2>/dev/null && sleep 5; rm -f code log pid; cat > job.sh; (trap '' HUP; exec $(command -v setsid) sh job.sh > job.out 2>&1 < /dev/null &)", script.encode()))
         seen, tail = 0, []
         engine.BUSY.append(self)
         try:
