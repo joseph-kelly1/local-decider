@@ -28,14 +28,14 @@ def asked(question, options):
 
 # --- situations: what each example is about -------------------------------------------------------------------------
 
-def write_situations(teacher, task, path, per_option, seed, log):
+def write_situations(teacher, task, path, per_option, seed, log, only=None):
     """For every option of the first question, a list of different situations. Each set gets its own, so the exam
     never repeats a situation the model practised on. Ideas that a blind check gives another answer are dropped:
     "tricky" ones often really belong to the other answer."""
     question = task["questions"][0]
     have = {(r["option"], r["part"]) for r in read_lines(path)}
     parts = -(-per_option // 20)
-    for option in question["options"]:
+    for option in (o for o in question["options"] if only is None or o["name"] in only):
         others = "\n".join(f"- {o['name']}: {o['meaning']}" for o in question["options"] if o is not option)
         for part in range(parts):
             if (option["name"], part) in have:

@@ -1,0 +1,64 @@
+import json
+import unittest
+from unittest import mock
+
+from local_decider import find
+
+TASK = {"input_is": "a message to a shop", "written_by": "customers", "option_is": "a reply", "questions": [{"id": "q", "type": "choice", "instructions": "Which team?", "options": [{"name": "billing", "meaning": "m"}, {"name": "delivery", "meaning": "m"}]}]}
+
+
+class FindTest(unittest.TestCase):
+    def test_private_words_never_leave(self):
+        said = "Sort mail to Brightwell's inbox at help@brightwell.co.uk. It goes to Dave or billing. We also read YouTube comments, order no 4411."
+        private = find.private_words(said)
+        self.assertLessEqual({"brightwell", "dave", "4411"}, private)
+        self.assertFalse({"youtube", "billing", "sort", "comments"} & private)
+        teacher = mock.Mock(ask=lambda *a: {"searches": ["brightwell complaints", "Customer Complaints", "shop reviews", "dave mail", "support tickets 4411", "youtube comments"]})
+        self.assertEqual(find.terms(teacher, TASK, said, 1, print), ["customer complaints", "shop reviews", "support tickets", "youtube comments"])
+
+    def test_only_open_english_datasets(self):
+        d = lambda name, *tags, **more: {"id": name, "tags": list(tags), "downloads": 5, **more}
+        listed = [d("a/ok", "license:mit", "language:en"), d("a/none", "language:en"), d("a/noncommercial", "license:cc-by-nc-4.0"), d("a/unknown", "license:unknown"), d("a/gated", "license:mit", gated="auto"),
+                  d("a/french", "license:mit", "language:fr"), d("a/mixed", "license:mit", "license:other"), d("a/alike", "license:cc-by-sa-4.0")]
+        with mock.patch.object(find, "get", lambda url, **q: listed):
+            self.assertEqual({x["id"] for x in find.search(["x"])}, {"a/ok", "a/alike"})
+
+    def test_contact_details_are_replaced(self):
+        text = "Mail jo.bloggs@corp.co.uk or call +44 7911 123456, see https://corp.co.uk/jo?id=9 or ask @jobloggs. Paid £2000 on 12/05/2024 at 10:30. Card 4111 1111 1111 1111, order 99887766."
+        out = find.scrub(text)
+        for private in ("jo.bloggs", "corp", "7911", "123456", "4111", "99887766", "@jobloggs"):
+            self.assertNotIn(private, out)
+        for kept in ("£2000", "10:30", "@example.com", "Card ", "order "):
+            self.assertIn(kept, out)
+        self.assertEqual(find.scrub(text), out)     # the same every time, so a resumed run matches
+
+    def test_names_are_replaced_everywhere(self):
+        teacher = mock.Mock(ask=lambda *a: {"1": ["Mary Whitlock", "the"], "2": []})
+        rows = find.hide_names(teacher, [{"text": "I am Mary Whitlock and the bill is wrong", "options": ["Mary Whitlock is right", "She is not"]}, {"text": "Hi"}], 1, print)
+        self.assertNotIn("Whitlock", json.dumps(rows))
+        self.assertIn("and the bill is wrong", rows[0]["text"])
+
+    def test_text_is_cleaned(self):
+        self.assertEqual(find.tidy("<p>It&#39;s\u202e  fine</p>\x00"), "It's fine")
+        self.assertIsNone(find.tidy("x" * 9000))
+        self.assertIsNone(find.tidy(3))
+        self.assertTrue(find.english("where is my parcel"))
+        self.assertFalse(find.english("Где моя посылка"))
+        self.assertFalse(find.english("Hallo ich habe leider immer noch kein Paket von euch bekommen und warte seit drei Wochen"))
+
+    def test_finds_the_options_of_a_row(self):
+        self.assertEqual(find.option_fields({"q": "x", "answer0": "a", "answer1": "b", "answer2": "c"}), {"answer": ["answer0", "answer1", "answer2"]})
+        self.assertEqual(find.option_fields({"choices": {"label": ["A", "B"], "text": ["yes", "no"]}, "tags": ["one"]}), {"choices": ["choices"]})
+        self.assertEqual(find.options_of({"choices": {"label": ["A", "B"], "text": ["yes", "no"]}}, ["choices"]), ["yes", "no"])
+        self.assertEqual(find.options_of({"a0": "p", "a1": "q"}, ["a0", "a1"]), ["p", "q"])
+
+    def test_no_connection_is_told_apart_from_no_dataset(self):
+        def fail(*a, **k):
+            raise OSError("no route")
+        with mock.patch.object(find.time, "sleep"), mock.patch.object(find.urllib.request, "urlopen", fail):
+            with self.assertRaises(find.Offline):
+                find.get(find.HUB, search="x")
+
+
+if __name__ == "__main__":
+    unittest.main()

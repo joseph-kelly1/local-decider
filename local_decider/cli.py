@@ -16,7 +16,7 @@ def find(name):
 
 
 def make(a):
-    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size)
+    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size, a.no_search)
     finish(folder, a)
 
 
@@ -125,6 +125,7 @@ def main(words=None):
     p.add_argument("--name", help="project name (default: from the sentence)")
     p.add_argument("--teacher", help="the Ollama model that writes and labels the examples")
     p.add_argument("--size", choices=engine.SIZES, help="large: more accurate. base: about four times faster without a graphics card. Default: large if this machine's graphics card can train it")
+    p.add_argument("--no-search", action="store_true", help="don't look for real examples in public datasets; the teacher writes everything")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--always-train", action="store_true", help="train even if the untrained model is already good enough")
     running(p)

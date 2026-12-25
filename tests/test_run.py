@@ -3,14 +3,15 @@ import io
 import json
 import multiprocessing
 import os
+import random
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from local_decider import ask, cli, examples, pick, plan, report, store, teacher
+from local_decider import ask, cli, examples, find, pick, plan, report, store, teacher
 from local_decider.run import MODES, Run, start
-from tests.fakes import FakeEngine, FakeTeacher
+from tests.fakes import WORDS, FakeEngine, FakeTeacher
 
 SMALL = {"practice": 40, "tuning": 30, "exam": 30}
 
@@ -26,7 +27,7 @@ class RunTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        for p in (mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": self.tmp.name}), mock.patch.object(store.Project, "log", lambda *a: None)):
+        for p in (mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": self.tmp.name}), mock.patch.object(store.Project, "log", lambda *a: None), mock.patch.object(find, "sources", lambda *a: [])):
             p.start()
             self.addCleanup(p.stop)
 
@@ -114,6 +115,41 @@ class RunTest(unittest.TestCase):
             self.assertEqual(got[key], want[key], key)
         for name in examples.SETS:
             self.assertEqual((broken / f"{name}.rows.jsonl").read_bytes(), (whole / f"{name}.rows.jsonl").read_bytes())
+
+    def with_real(self, name, kind, texts, **kw):
+        """A run that finds these texts. The ones about blue are missing, and some fit no answer."""
+        found = [{"id": "someone/set", "licence": "cc-by-sa-4.0", "score": 3}]
+        with mock.patch.object(find, "sources", lambda *a: found), mock.patch.object(find, "pool", lambda *a: [{**t, "source": "someone/set"} for t in texts]):
+            return run_once(start("sort", name=name), question=kind, **kw)
+
+    def test_real_examples_are_used_and_gaps_are_written(self):
+        rng = random.Random(1)
+        texts = [{"text": " ".join(rng.choices(WORDS, k=9)) + f" about-{n}"} for _ in range(70) for n in ("red", "green", "none of these")]
+        card = self.with_real("real", "choice", texts)
+        folder, rows = start("sort", name="real"), {}
+        for s in examples.SETS:
+            rows[s] = store.read_lines(folder / f"{s}.rows.jsonl")
+            real = [r for r in rows[s] if "source" in r]
+            self.assertGreater(len(real), len(rows[s]) / 3)
+            self.assertLess(sum("none of these" in r["text"] for r in real), 4)        # the stand-in teacher errs now and then
+            self.assertGreater(sum("about-blue" in r["text"] for r in rows[s] if "source" not in r), 5)
+        everything = [r["text"] for s in rows.values() for r in s]
+        self.assertEqual(len(everything), len(set(everything)))
+        self.assertEqual(card["sources"][0]["id"], "someone/set")
+        self.assertIn("someone/set", (folder / "scorecard.md").read_text())
+        self.assertIn("same licence", (folder / "scorecard.md").read_text())
+
+    def test_real_examples_for_one_answer_only_are_not_used(self):
+        texts = [{"text": " ".join(random.Random(i).choices(WORDS, k=9)) + " about-red"} for i in range(150)]
+        card = self.with_real("one", "choice", texts, split=0)
+        self.assertEqual((card["sources"], sum(card["real"].values())), ([], 0))
+
+    def test_real_questions_with_their_own_options(self):
+        texts = [{"text": f"{' '.join(random.Random(i).choices(WORDS, k=9))} {i % 3}", "options": [f"{w} right for {n}" for n, w in enumerate(random.Random(i).sample(WORDS, 3))]} for i in range(120)]
+        self.with_real("realpick", "pick", texts)
+        folder = start("sort", name="realpick")
+        self.assertFalse((folder / "situations.jsonl").exists())        # nothing had to be written
+        self.assertEqual([len(store.read_lines(folder / f"{s}.rows.jsonl")) > 24 for s in examples.SETS], [True] * 3)
 
     def test_deciding_from_the_command_line(self):
         class Decider:

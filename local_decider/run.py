@@ -3,7 +3,7 @@ import json
 import random
 import time
 
-from . import ask, engine, examples, pick, plan, report
+from . import ask, engine, examples, find, pick, plan, report
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
 from .teacher import Ollama
 
@@ -15,6 +15,8 @@ GOOD_ENOUGH = .95      # an untrained model that already matches the teacher thi
 TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
 REWRITES = 2
 TOP_UPS = 2            # extra rounds for answers that came out short
+SEARCH_MOST = 3        # look through at most this many real texts for every one needed
+BLOCKED = (lambda dataset, texts: False), frozenset()      # experiments keep their exam's own datasets and texts out with this
 
 
 class Run:
@@ -104,14 +106,98 @@ class Run:
         for q in task["questions"]:
             self.p.log(f"  {q['instructions']}  [{' / '.join(examples.names(q))}]")
 
-    def situations(self):
+    def situations(self, only=None):
+        """Ideas for what the teacher writes about. Made when they are first needed, and only for the answers that need them."""
         question = self.task["questions"][0]
         if pick.is_pick(self.task):     # an input and its twin share a situation, and about four examples share one in all
             per_area = max(20, round(sum(self.settings[s] for s in examples.SETS) / 4 / len(self.task["areas"])))
             return pick.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), min(80, per_area), self.seed("plan") + 500, self.p.log)
         need = sum(self.settings[s] for s in examples.SETS) / len(question["options"])
         per_option = min(80, max(20, round(need / 5)))   # about five examples share a situation, written in different forms
-        examples.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), per_option, self.seed("plan") + 500, self.p.log)
+        examples.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), per_option, self.seed("plan") + 500, self.p.log, only)
+
+    def look_for_real(self):
+        """Real examples from open datasets. The first answer of the teacher sorts them, so that every possible answer gets its
+        share and texts that have nothing to do with the task are dropped. Real examples then go into all three sets."""
+        p, task, seed, s = self.p, self.task, self.seed("plan") + 700, self.settings
+        if p.state.get("no_search"):
+            return {"found": 0}
+        try:
+            if not p.path("sources.json").exists():
+                write_json(p.path("sources.json"), find.sources(self.teacher, task, wanted_words(p.state), seed, p.log, BLOCKED[0]))
+            chosen, need = read_json(p.path("sources.json")), sum(s[n] for n in examples.SETS)
+            if chosen and not p.path("pool.jsonl").exists():
+                write_jsonl(p.path("pool.jsonl"), find.pool(chosen, SEARCH_MOST * need, seed, BLOCKED[1]))
+        except find.Offline as error:
+            p.log(f"  can't reach the public datasets ({error}); the teacher writes everything")
+            return {"found": 0}
+        texts = read_lines(p.path("pool.jsonl"))[:SEARCH_MOST * need]
+        if len(texts) < 20:
+            p.log("  nothing suitable; the teacher writes the examples")
+            return {"found": 0}
+        kept = texts[:need] if pick.is_pick(task) else self.sort_real(texts, need, seed)
+        if not kept:
+            return {"found": 0, "looked_at": len(texts)}
+        kept = find.hide_names(self.teacher, kept, seed + 900, p.log)
+        # dealt out like cards, answer by answer, so that every set gets its part of each
+        kept = sorted(enumerate(kept), key=lambda x: (x[1].get("first", ""), x[0]))
+        shares = [n for n in examples.SETS for _ in range(max(1, round(20 * s[n] / need)))]
+        random.Random(seed).shuffle(shares)
+        for i, (_, r) in enumerate(kept):
+            r["set"] = shares[i % len(shares)]
+        write_jsonl(p.path("real.jsonl"), [r for _, r in kept])
+        used = {}
+        for _, r in kept:
+            used[r["source"]] = used.get(r["source"], 0) + 1
+        write_json(p.path("sources.json"), [{**d, "used": used.get(d["id"], 0)} for d in chosen])
+        p.log(f"  kept {len(kept)} real examples from {len(used)} datasets")
+        return {"found": len(kept), "looked_at": len(texts)}
+
+    def sort_real(self, texts, need, seed):
+        question, path, seen, kept = self.task["questions"][0], self.p.path("real.first.jsonl"), [], []
+        recent, fair, counts, done = [], need / len(question["options"]), {}, {r["at"]: r["answers"] for r in read_lines(path)}
+        for at in range(0, len(texts), examples.LABEL_BATCH):
+            part = texts[at:at + examples.LABEL_BATCH]
+            if at not in done:
+                done[at] = find.fitting(self.teacher, self.task, [r["text"] for r in part], seed + at, self.p.log)
+                examples.append_line(path, {"at": at, "answers": done[at]})
+            for r, a in zip(part, done[at]):
+                words = examples.tokens(r["text"])
+                if a != find.NONE and counts.get(a, 0) < 1.1 * fair and words and not examples.is_copy(words, seen):
+                    seen.append(words)
+                    counts[a] = counts.get(a, 0) + 1
+                    kept.append({**r, "first": a})
+            recent.append(len(kept))
+            if at % 200 == 180:
+                self.p.log(f"  looked at {at + len(part)}; kept {len(kept)}/{need}")
+            if all(counts.get(n, 0) >= fair for n in examples.names(question)) or len(recent) > 30 and kept and recent[-1] - recent[-31] < 15:
+                break       # everything is found, or what is still missing hardly ever comes by
+        return self.no_giveaway(kept, counts, fair)
+
+    def no_giveaway(self, kept, counts, fair):
+        """If only some answers had real examples, "sounds real" would give those answers away. So with too few answers covered,
+        use none; with gaps, leave room for written examples of every answer."""
+        names = examples.names(self.task["questions"][0])
+        covered = [n for n in names if counts.get(n, 0) >= .4 * fair]
+        if len(covered) == len(names):
+            return kept
+        if len(covered) < len(names) / 2:
+            self.p.log(f"  real examples turned up for only {len(covered)} of {len(names)} answers; that would mislead the model, so the teacher writes them all")
+            return []
+        out, used = [], {}
+        for r in kept:
+            used[r["first"]] = used.get(r["first"], 0) + 1
+            if used[r["first"]] <= .7 * fair:
+                out.append(r)
+        return out
+
+    def real(self, name):
+        """This set's real examples, labelled like the written ones."""
+        rows, task = [r for r in read_lines(self.p.path("real.jsonl")) if r["set"] == name], self.task
+        if not rows:
+            return []
+        labels = examples.label_all(self.teacher, task, [r["text"] for r in rows], self.p.path(f"{name}.votesreal.jsonl"), self.seed(name) + 7000, self.p.log, options=[r["options"] for r in rows] if pick.is_pick(task) else None)
+        return [{**{k: r[k] for k in ("text", "options", "source") if k in r}, **self.settled(task, v, r.get("options"))} for r, v in zip(rows, labels)]
 
     def make(self, name):
         """Write and label one set. The labels often overrule the writer, which leaves some answers short, so top those up."""
@@ -119,27 +205,39 @@ class Run:
         seen = [examples.tokens(r["text"]) for other in examples.SETS if other != name for r in self.rows(other)]
         if pick.is_pick(task):
             return self.make_pick(name, want, seen)
-        rows = self.write_and_label(name, 0, want, None, seen)
-        overruled = sum(r["answers"] != r["intended"] for r in rows) / len(rows)
+        real = self.real(name)
+        seen += [examples.tokens(r["text"]) for r in real]
+        short = examples.shortfall(real, question, want) if real else None      # real examples first; only gaps are written
+        rows = real + (self.write_and_label(name, 0, sum(short.values()), list(short), seen) if short else [] if real else self.write_and_label(name, 0, want, None, seen))
         for extra in range(1, TOP_UPS + 1):
             short = examples.shortfall(rows, question, want)
             if not short:
                 break
-            meant = {n: [r for r in rows if r["intended"][question["id"]] == n] for n in short}
+            meant = {n: [r for r in rows if "intended" in r and r["intended"][question["id"]] == n] for n in short}
             works = {n: max(.25, sum(r["answers"][question["id"]] == n for r in m) / len(m)) if m else .5 for n, m in meant.items()}
             need = max(short[n] / works[n] for n in short) * len(short)
             self.p.log(f"  topping up: {', '.join(short)}")
             rows += self.write_and_label(name, extra, round(min(need, want)), list(short), seen)
         rows = examples.balance(rows, question, want)
         write_jsonl(self.p.path(f"{name}.rows.jsonl"), rows)
-        unclear = sum(not all(r["clear"].values()) for r in rows) / len(rows)
         counts = {n: sum(r["answers"][question["id"]] == n for r in rows) for n in examples.names(question)}
-        self.p.log(f"  {len(rows)} examples; the teacher split on {unclear:.0%}; labels overruled the writer on {overruled:.0%}")
-        return {"examples": len(rows), "unclear": round(unclear, 3), "overruled": round(overruled, 3), "answers": counts}
+        return {**self.about_set(rows), "answers": counts}
+
+    def about_set(self, rows):
+        written = [r for r in rows if "intended" in r]
+        unclear, overruled = sum(not all(r["clear"].values()) for r in rows) / len(rows), sum(r["answers"] != r["intended"] for r in written) / max(1, len(written))
+        self.p.log(f"  {len(rows)} examples, {len(rows) - len(written)} of them real; the teacher split on {unclear:.0%}" + (f"; labels overruled the writer on {overruled:.0%}" if written else ""))
+        return {"examples": len(rows), "real": len(rows) - len(written), "unclear": round(unclear, 3), "overruled": round(overruled, 3)}
 
     def make_pick(self, name, want, seen):
         """One set whose options change with each input. Written in pairs, so an even number of examples is made and then cut."""
-        p, task, seed = self.p, self.task, self.seed(name)
+        p, task, seed, real = self.p, self.task, self.seed(name), self.real(name)[:want]
+        want -= len(real)
+        if real and want < .15 * self.settings[name]:
+            write_jsonl(p.path(f"{name}.rows.jsonl"), real)
+            return self.about_set(real)
+        seen += [examples.tokens(r["text"]) for r in real]
+        self.situations()
         situations, raw = read_lines(p.path("situations.jsonl")), p.path(f"{name}.written0.jsonl")
         usable = lambda b: [{**x, "spec": s} for s, x in zip(b["specs"], b["pairs"]) if x]
         batches = read_lines(raw)
@@ -159,15 +257,14 @@ class Run:
             p.log(f"  the teacher ran out of new ideas: {2 * len(kept)} of {want}")
         rows = pick.rows_of(kept, seed)[:want]
         labels = examples.label_all(self.teacher, task, [r["text"] for r in rows], p.path(f"{name}.votes0.jsonl"), seed + 500, p.log, options=[r["options"] for r in rows])
-        rows = [{**r, **self.settled(task, v, r["options"])} for r, v in zip(rows, labels)]
+        rows = real + [{**r, **self.settled(task, v, r["options"])} for r, v in zip(rows, labels)]
         write_jsonl(p.path(f"{name}.rows.jsonl"), rows)
-        unclear, overruled = sum(not r["clear"]["pick"] for r in rows) / len(rows), sum(r["answers"] != r["intended"] for r in rows) / len(rows)
-        p.log(f"  {len(rows)} examples; the teacher split on {unclear:.0%}; labels overruled the writer on {overruled:.0%}")
-        return {"examples": len(rows), "unclear": round(unclear, 3), "overruled": round(overruled, 3)}
+        return self.about_set(rows)
 
     def write_and_label(self, name, part, want, only, seen):
         """One part of a set. `seen` holds every text so far; near-copies don't count, and it grows as texts are kept."""
         p, task, seed = self.p, self.task, self.seed(name) + 1000 * part
+        self.situations(only)
         situations = read_lines(p.path("situations.jsonl"))
         raw, votes = p.path(f"{name}.written{part}.jsonl"), p.path(f"{name}.votes{part}.jsonl")
         written = [(b["specs"][i], t) for b in read_lines(raw) for i, t in enumerate(b["texts"])]
@@ -308,6 +405,7 @@ class Run:
                 "short": short, "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
                 "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "base": self.engine.SIZES[self.size][0], "size": self.size,
                 "trained": model == "trained", "why_untrained": "the untrained model was already good enough" if self.skip_training else "training didn't beat the untrained model",
+                "sources": [d for d in read_json(self.p.path("sources.json"), []) if d.get("used")], "real": {n: sum("source" in r for r in self.rows(n)) for n in examples.SETS},
                 "practice": len(self.rows("practice")), "tuning": len(self.rows("tuning")), "exam_size": len(self.rows("exam")), "mode": state["mode"],
                 "ms_each": read_json(self.p.path(f"exam.{model}.json"))["ms_each"], "device": state["done"]["exam"]["device"], "minutes": sum(s["seconds"] for s in state["done"].values()) / 60}
         if pick.is_pick(task) and card["verdict"] == "ready":      # its own exam is too easy to promise that; see experiments/m2
@@ -335,7 +433,7 @@ class Run:
             if self.engine is engine:
                 engine.setup(self.p.log)
             self.step("plan", "planning the task", self.plan)
-            self.step("situations", "thinking of situations", self.situations)
+            self.step("real examples", "looking for real examples", self.look_for_real)
             self.step("tuning", "making the tuning set", lambda: self.make("tuning"))
             self.step("clarify", "checking that the rules are clear", self.clarify)
             self.step("exam set", "making the exam", lambda: self.make("exam"))
@@ -352,17 +450,22 @@ class Run:
         return read_json(self.p.path("scorecard.json"))
 
 
+def wanted_words(state):
+    """Everything the person typed. Used only to keep their own names and numbers out of the searches."""
+    return "\n".join([state["sentence"]] + [a["answer"] for a in state.get("answers", [])])
+
+
 def projects_dir():
     return home() / "projects"
 
 
-def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=False, size=None):
+def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=False, size=None, no_search=False):
     """The folder for this sentence. The same sentence and mode give the same folder, so repeating a command continues it."""
     folder = projects_dir() / (name or f"{slug(sentence)}-{mode}")
     state = read_json(folder / "run.json")
     if state is None:
         folder.mkdir(parents=True, exist_ok=True)
-        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "always_train": always_train, "size": size, "done": {}})
+        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "always_train": always_train, "size": size, "no_search": no_search, "done": {}})
     elif state["sentence"] != sentence or state["mode"] != mode:
         raise SystemExit(f"{folder.name} already exists for another sentence or mode. Choose another --name.")
     return folder
