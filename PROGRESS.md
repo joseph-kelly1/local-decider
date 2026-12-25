@@ -7,8 +7,8 @@ Newest first.
 - **The app opens in the browser.** `local-decider` shows one step per page: the computer, the teacher, the sentence, the questions, the training and the result. It is built and checked with stand-ins and with one real training; a complete run with a real teacher through these pages is still to come.
   - Training carries on when the page or the app is closed, and continues after a restart. It can be paused.
   - The person can limit how much graphics memory, memory and processor it may use.
-  - It can train on another computer over SSH, with a password or a key. Checked against a container; not yet with a graphics card or a real second machine.
-- **It runs on macOS and Windows too.** Checked on GitHub's machines: every ordinary test, a small real training that is paused, continued and survives the app being killed, and the pages in Safari's, Firefox's and Chrome's engines.
+  - It can train on another computer over SSH, with a password or a key. Checked against a container and from Mac to Mac; not yet with a graphics card or a real second machine.
+- **It runs on macOS and Windows too.** Checked on GitHub's machines: every ordinary test, a complete run with a small real training that is paused, continued and survives the app being killed (only the teacher is a stand-in), and the pages in Safari's, Firefox's and Chrome's engines.
   - **A Mac trains on its processor.** Its own graphics gave wrong scores with this model and then hung, so they aren't used.
   - Macs with an Intel chip can't train at all, because PyTorch dropped them. They can use another computer.
   - Not tested: an NVIDIA card on Windows, and any of this on a real laptop.

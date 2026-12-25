@@ -335,7 +335,7 @@ App server (web.py) ---- project folders
 | NVIDIA, 3 to 6 GB | Base model | Trained within 2 GB in tests, same caveat |
 | Older NVIDIA without bf16 (such as V100) | Both | Works |
 | No graphics card | Base model, trained on the processor | Works on 8 server cores ([time](experiments/deberta/README.md#what-it-needs)); not yet tried on a laptop |
-| Mac with an Apple chip | Base model, trained on the processor | A small training, stopping, continuing and deciding work on GitHub's machines. Its own graphics can't be used: with PyTorch 2.8 this model gets wrong scores there and then hangs (tried 2026-12-25) |
+| Mac with an Apple chip | Base model, trained on the processor | A complete small run works on GitHub's machines, with a stand-in for the teacher. Its own graphics can't be used: with PyTorch 2.8 this model gets wrong scores there and then hangs (tried 2026-12-25) |
 | Mac with an Intel chip | Only by training on another computer | PyTorch no longer supports it |
 | Windows | Like Linux, without WSL | The same check as on the Mac. An NVIDIA card on Windows is not tested |
 | Windows with an ARM chip | Only by training on another computer | |
@@ -344,7 +344,7 @@ App server (web.py) ---- project folders
 
 ### Training on another computer
 
-Over SSH, for example to a gaming PC. The other computer needs Linux or macOS. Tested against a Linux container with a password login, on its processor; not yet with a graphics card or a real second machine.
+Over SSH, for example to a gaming PC. The other computer needs Linux or macOS. Tested against a Linux container with a password login and from Mac to Mac with a key, on the processor; not yet with a graphics card or a real second machine.
 
 - **Getting in:** with an existing SSH key, or with a password. The password is used once and never saved. With it the app adds its own login key there, because it has to be able to reconnect after a restart.
 - **What it leaves there:** the login key and the training program, about 7 GB with an NVIDIA card, in `~/.cache/local-decider`. A project's own files are removed when it is done.

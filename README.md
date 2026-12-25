@@ -20,7 +20,7 @@ A larger "teacher" model asks you a few important questions, such as which team 
 
 You need [uv](https://docs.astral.sh/uv/) and one of these: Linux, Windows, or a Mac with an Apple chip. An NVIDIA card with 6 GB or more trains the better, larger model. Without one the app trains a smaller model on the processor, which is slower and less accurate. It can also train on another computer of yours that runs Linux or macOS.
 
-It was built on Linux. On macOS and Windows every test passes on GitHub's machines, including a small real training, but no complete run has been done there yet.
+It was built on Linux. On macOS and Windows a complete small run passes on GitHub's machines, with a stand-in for the teacher. It hasn't been tried on a real laptop yet.
 
 ```bash
 uv tool install git+https://github.com/joseph-kelly1/local-decider
