@@ -64,8 +64,7 @@ Checking one option at a time matters: DeBERTa large with all options in one inp
 ## Next
 
 1. Replace Kev with DeBERTa large, and offer the base size for computers without a GPU.
-2. Let owners add their own unlabelled examples, which stay on their computer.
-3. Look up real examples online, have the teacher label them, and only write examples when nothing real turns up.
+2. Look up real examples online, have the teacher label them, and only write examples when nothing real turns up.
 
 ## Run it
 

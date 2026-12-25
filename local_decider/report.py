@@ -131,6 +131,8 @@ def scorecard(card):
             continue
         out += ["| Answer | What it means |", "|---|---|"]
         out += [f"| {o['name']} | {o['meaning']} |" for o in q["options"]] + [""]
+    if t.get("answers"):
+        out += ["## What you told me", ""] + [f"- {a['question']} **{a['answer']}**" for a in t["answers"]] + [""]
     out += ["## What I assumed", ""] + [f"- {a}" for a in t["assumptions"]] + ["", "## Rules for close calls", ""] + [f"- {r}" for r in t["rules"]]
     for title, rows in (("Examples it got right", card["right"]), ("Examples it got wrong", card["wrong"])):
         if rows:

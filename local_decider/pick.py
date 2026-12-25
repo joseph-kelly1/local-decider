@@ -5,7 +5,7 @@ the model has to learn how to judge options instead of what each one means."""
 import random
 
 from . import examples
-from .plan import TEXT, listing, obj, variety
+from .plan import TEXT, listing, obj, variety, wish
 from .teacher import ask_checked
 
 WRITE_BATCH = 5         # pairs per request
@@ -24,7 +24,7 @@ def is_pick(task):
 
 def options_change(teacher, sentence, seed, log):
     """Does each input bring its own options? Three independent answers, because everything after this depends on it."""
-    prompt = f"""Someone wants a small decision model and wrote only this sentence:
+    prompt = f"""Someone wants a small decision model and wrote this:
 "{sentence}"
 
 Where do the possible answers come from?
@@ -61,10 +61,10 @@ def check_plan(p):
 
 
 def make_plan(teacher, sentence, seed=1, log=print):
-    prompt = f"""Someone wants a small decision model and wrote only this sentence:
+    prompt = f"""Someone wants a small decision model and wrote this:
 "{sentence}"
 
-Every input comes with its own list of candidates, and the model picks one. The person can't be asked anything. Work out what they most likely mean and plan the model as JSON.
+Every input comes with its own list of candidates, and the model picks one. The person can't be asked anything more. Work out what they most likely mean and plan the model as JSON.
 
 {GUIDE}"""
     first = ask_checked(teacher, prompt, PLAN, check_plan, seed, 0.3, log)
@@ -81,13 +81,13 @@ Every input comes with its own list of candidates, and the model picks one. The 
 
 
 def review(teacher, sentence, first, seed, log):
-    prompt = f"""Someone wrote only this sentence to ask for a small decision model that picks one of the candidates that come with each input:
+    prompt = f"""Someone wrote this to ask for a small decision model that picks one of the candidates that come with each input:
 "{sentence}"
 
 Another person turned it into this plan:
 {first}
 
-Check it against the sentence. Look for: anything the sentence didn't ask for; rules that contradict the sentence, each other or common sense; rules that are wrong about the topic; rules that don't settle a choice; areas that overlap or miss common inputs. Return the whole plan as JSON with those problems fixed and everything else unchanged.
+Check it against the sentence. Look for: anything the person didn't ask for; rules that contradict the sentence, each other or common sense; rules that are wrong about the topic; rules that don't settle a choice; areas that overlap or miss common inputs. Return the whole plan as JSON with those problems fixed and everything else unchanged.
 
 {GUIDE}"""
     return ask_checked(teacher, prompt, PLAN, check_plan, seed, 0.2, log)
@@ -97,7 +97,7 @@ def clarify(teacher, task, splits, seed, log):
     """The teacher keeps disagreeing with itself: rewrite the rules around the cases it split on."""
     cases = "\n".join(f'- Input: "{s["text"][:300]}" was answered both {" and ".join(repr(v) for v in sorted(set(s["votes"])))}' for s in splits[:15])
     prompt = f"""These are the rules for choosing one of the candidates that come with each input:
-Task: "{task['sentence']}"
+Task: "{wish(task)}"
 Question: {task['questions'][0]['instructions']}
 Rules:
 {chr(10).join('- ' + r for r in task['rules'])}
@@ -121,7 +121,7 @@ def write_situations(teacher, task, path, per_area, seed, log):
                 continue
             earlier = [s for r in examples.read_lines(path) if r["option"] == area for s in r["plain"] + r["tricky"]]
             avoid = "\nAlready used, so make these different:\n" + "\n".join("- " + s for s in earlier[-40:]) if earlier else ""
-            prompt = f"""Task: "{task['sentence']}"
+            prompt = f"""Task: "{wish(task)}"
 One input is: {task['input_is']}, written by {task['written_by']}. It comes with several candidates; each is {task['option_is']}.
 Question: {task['questions'][0]['instructions']}
 
@@ -164,7 +164,7 @@ def write_batch(teacher, task, batch_specs, seed, log):
         fields[f"case {i}"] = obj(input_1=text, right_for_1=option, input_2=text, right_for_2=option,
                                   wrong_for_both=listing(option, max(1, s["options"] - 2), max(1, s["options"] - 2)))     # always asked for; pair() leaves it out of a list of two
     prompt = f"""Write realistic test data for a model that makes this decision:
-Task: "{task['sentence']}"
+Task: "{wish(task)}"
 One input is: {task['input_is']}, written by {task['written_by']}.
 It comes with a list of candidates. Each candidate is {task['option_is']}.
 Question: {task['questions'][0]['instructions']}
@@ -237,7 +237,7 @@ def label(teacher, task, texts, options, seed, log):
     rng.shuffle(order)
     shuffled = [rng.sample(options[i], len(options[i])) for i in order]
     blocks = "\n\n".join(f"[{n}] {' '.join(texts[i].split())}\n" + "\n".join(f"  {LETTERS[k]}. {o}" for k, o in enumerate(o_)) for n, (i, o_) in enumerate(zip(order, shuffled), 1))
-    prompt = f"""Task: "{task['sentence']}"
+    prompt = f"""Task: "{wish(task)}"
 Each input is: {task['input_is']}. Below each one are its own candidates; each is {task['option_is']}.
 Question: {task['questions'][0]['instructions']}
 Rules:

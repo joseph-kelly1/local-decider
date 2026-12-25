@@ -1,9 +1,9 @@
-"""local-decider: one sentence in, a small local decision model out."""
+"""local-decider: one sentence and a few answers in, a small local decision model out."""
 import argparse
 import json
 import sys
 
-from . import engine, examples, pick, report
+from . import ask, engine, examples, pick, report
 from .run import MODES, Run, projects_dir, start
 from .store import read_json
 
@@ -21,10 +21,30 @@ def make(a):
 
 
 def finish(folder, a):
-    print(f"Project: {folder}\nThis needs nothing from you. If it stops, continue it with: local-decider resume {folder.name}\n")
-    Run(folder, a.ollama, not a.no_restore).go()
+    print(f"Project: {folder}\nIf it stops, continue it with: local-decider resume {folder.name}")
+    state = read_json(folder / "run.json")
+    here = "plan" not in state["done"] and sys.stdin.isatty() and sys.stdout.isatty() and not a.no_questions
+    print("I'll ask a few questions first. After that it needs nothing from you.\n" if here else "It needs nothing from you.\n")
+    Run(folder, a.ollama, not a.no_restore, answer=in_terminal if here else None).go()
     print("\n" + (folder / "scorecard.md").read_text(encoding="utf-8"))
     print(f'Try it: local-decider decide {folder.name} "some text"')
+
+
+def in_terminal(question, number, total):
+    print(f"\n{number} of {total}. {question['question']}\n   ({question['why'].rstrip('.')})")
+    for i, text in enumerate(question["answers"], 1):
+        print(f"   {i}. {text}" + ("  (my guess)" if i == 1 else ""))
+    while True:
+        try:
+            answer = ask.understand(question, input("   Your answer (a number, or your own words; Enter for 1): "))
+        except EOFError:
+            raise KeyboardInterrupt from None
+        if answer is not None:
+            break
+        print(f"   Choose from 1 to {len(question['answers'])}, or type your own answer.")
+    if number == total:
+        print("\nThat's all I need. You can leave this running.\n")
+    return answer
 
 
 def show(a):
@@ -95,6 +115,7 @@ def main():
     def running(p):
         p.add_argument("--ollama", help="Ollama's address, if it isn't on this machine")
         p.add_argument("--no-restore", action="store_true", help="don't reload the models that were pinned in Ollama before")
+        p.add_argument("--no-questions", action="store_true", help="don't ask anything; the teacher guesses what you mean")
 
     p = sub.add_parser("make", help="make a decision model from one sentence")
     p.add_argument("sentence")

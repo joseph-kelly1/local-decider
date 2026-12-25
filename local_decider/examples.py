@@ -3,7 +3,7 @@ import random
 import re
 from collections import Counter
 
-from .plan import TEXT, listing, obj
+from .plan import TEXT, listing, obj, wish
 from .store import append_line, read_lines
 from .teacher import ask_checked
 from . import pick   # which uses this module too
@@ -42,7 +42,7 @@ def write_situations(teacher, task, path, per_option, seed, log):
                 continue
             earlier = [s for r in read_lines(path) if r["option"] == option["name"] for s in r["plain"] + r["tricky"]]
             avoid = "\nAlready used, so make these different:\n" + "\n".join("- " + s for s in earlier[-40:]) if earlier else ""
-            prompt = f"""Task: "{task['sentence']}"
+            prompt = f"""Task: "{wish(task)}"
 One input is: {task['input_is']}, written by {task['written_by']}.
 Question: {question['instructions']}
 
@@ -116,7 +116,7 @@ def write_batch(teacher, task, batch_specs, seed, log):
         lines.append(f"{keys[-1]}{extra} | about: {s['situation']} | form: {s['form']} | about {s['words']} words"
                      + (f" | mention: {s['detail']}" if s["detail"] else "") + (f" | messy: {s['messy']}" if s["messy"] else ""))
     prompt = f"""Write realistic inputs for testing a classifier.
-Task: "{task['sentence']}"
+Task: "{wish(task)}"
 One input is: {task['input_is']}, written by {task['written_by']}.
 {question['instructions']}
 {meanings}
@@ -162,7 +162,7 @@ def label(teacher, task, question, texts, seed, log):
     numbered = "\n".join(f"[{n}] {' '.join(texts[i].split())}" for n, i in enumerate(order, 1))
     keys = [str(n) for n in range(1, len(texts) + 1)]
     allowed = [o["name"] for o in options]
-    prompt = f"""Task: "{task['sentence']}"
+    prompt = f"""Task: "{wish(task)}"
 Each input is: {task['input_is']}.
 Question: {question['instructions']}
 Answers:

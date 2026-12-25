@@ -2,6 +2,13 @@
 
 Newest first.
 
+## 2026-12-25
+
+- **The app now asks a few important questions before it starts.** For example: "If I say 'Play some jazz', is that music or smart home?" Each has suggested answers, all come at the start, and working them out takes about 6 seconds. After that the run needs nobody.
+  - **The answers change what is learned.** Gemma called an advert and a bare link spam. Told that they weren't, it changed all its votes on both.
+  - Not measured yet: how much this improves a finished model.
+- **Decision: users never have to supply examples.** That idea is dropped from the plan. The app will look for real examples itself.
+
 ## 2026-12-24
 
 - **What holds results back? Mostly the examples, partly the engine.** Tried real messages and five other small models ([details](experiments/engines/README.md)):
@@ -14,7 +21,7 @@ Newest first.
   - **Gemma labels well but writes less well.** On real messages it agreed with people 93 to 98% of the time.
   - **DeBERTa, checking one option at a time, beat Kev in 11 of 14 comparisons.** Training takes about as long. It is English only, and slower without a GPU when there are many options.
   - **Real questions also help when the options change:** 58% to 64% with Kev and 61% to 66% with DeBERTa, against 44.5% with Gemma's own. Questions Gemma wrote about real stories made models worse.
-  - Proposed next: switch to DeBERTa, let owners add their own unlabelled examples, and look up real ones online.
+  - Next: switch to DeBERTa, then look up real examples online.
 - **Options that change with each input work, but the models aren't good enough yet.** Checked on 600 story questions written and answered by people ([details](experiments/m2/README.md)):
 
   | The same small model | Right |

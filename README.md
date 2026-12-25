@@ -1,18 +1,18 @@
 # Local Decider
 
-**Describe a decision in one sentence. Get a small model that makes it on your own computer.**
+**Describe a decision in one sentence and answer a few questions. Get a small model that makes it on your own computer.**
 
 > **Status: early, but it works from the command line.** From one sentence each, it made models that reach about 91% on real bank messages, 91% on voice commands and 87 to 92% on spam texts, checked against people's labels. There is no graphical app yet, and training needs Linux and an NVIDIA GPU.
 
 For example: "Sort support messages into billing, shipping or returns."
 
-A larger "teacher" model turns that sentence into practice examples. The app then trains a small decision model on them. You don't answer questions, label data or write code.
+A larger "teacher" model asks you a few important questions, such as which team should get a message about a discount for a late parcel. It then writes practice examples. The app then trains a small decision model on them. You don't collect examples, label data or write code.
 
 ## What makes it different
 
 - **It decides; it can't talk.** The layer that writes text is removed and replaced with one that can only choose from the options you give it, with a confidence for each.
 - **It's local.** The finished model trains and runs on your machine.
-- **It's hands-off.** One sentence in, a working model out.
+- **A few questions, then it's hands-off.** Every question comes with suggested answers, and all of them come at the start.
 - **Use the teacher you already have.** The plan is to support Ollama, or signing in with an account such as ChatGPT or Claude.
 
 ## Try it
@@ -25,7 +25,7 @@ uv tool install git+https://github.com/joseph-kelly1/local-decider
 local-decider make "Tell me if a text message is spam."
 ```
 
-The first run also downloads the training engine (several GB). After that, a run takes about 20 to 30 minutes on two V100 GPUs. Add `--mode full` for four times the examples. If it stops for any reason, `local-decider resume <name>` carries on from the last saved step.
+It asks its questions first, then needs nothing from you. Add `--no-questions` to let it guess. The first run also downloads the training engine (several GB). After that, a run takes about 20 to 30 minutes on two V100 GPUs. Add `--mode full` for four times the examples. If it stops for any reason, `local-decider resume <name>` carries on from the last saved step.
 
 ```bash
 local-decider decide <name> "You have won a prize! Call now"

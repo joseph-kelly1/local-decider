@@ -8,6 +8,11 @@ TEXT = {"type": "string"}
 MAX_OPTIONS = 40
 
 
+def wish(task):
+    """What the person asked for: their sentence, with their answers to the questions if there were any."""
+    return task.get("request") or task["sentence"]
+
+
 def listing(item, low, high):
     return {"type": "array", "items": item, "minItems": low, "maxItems": high}
 
@@ -96,10 +101,10 @@ def tidy(task, sentence, first=None):
 
 
 def draft(teacher, sentence, seed, log):
-    prompt = f"""Someone wants a small text classifier and wrote only this sentence:
+    prompt = f"""Someone wants a small text classifier and wrote this:
 "{sentence}"
 
-They can't be asked anything. Work out what they most likely mean and plan the classifier as JSON.
+They can't be asked anything more. Work out what they most likely mean and plan the classifier as JSON.
 
 {GUIDE}"""
     return ask_checked(teacher, prompt, TASK, lambda t: tidy(t, sentence), seed, 0.3, log)
@@ -107,7 +112,7 @@ They can't be asked anything. Work out what they most likely mean and plan the c
 
 def review(teacher, sentence, task, seed, log):
     """A separate request compares the plan with the original sentence and returns a corrected one."""
-    prompt = f"""Someone wrote only this sentence to ask for a small text classifier:
+    prompt = f"""Someone wrote this to ask for a small text classifier:
 "{sentence}"
 
 Another person turned it into this plan:
@@ -213,7 +218,7 @@ def clarify(teacher, task, splits, seed, log):
     """The teacher keeps disagreeing with itself: rewrite the rules and descriptions around the cases it split on."""
     examples = "\n".join(f'- "{s["text"][:300]}" was answered {" and ".join(sorted(set(s["votes"])))} ({s["question"]})' for s in splits[:20])
     prompt = f"""These are the rules for a classification task:
-Task: "{task['sentence']}"
+Task: "{wish(task)}"
 {questions_text(task)}
 Rules:
 {chr(10).join('- ' + r for r in task['rules'])}
@@ -225,8 +230,8 @@ Rewrite the rules so that everyone would give the same answer to inputs like the
     rules = ask_checked(teacher, prompt, obj(rules=listing(TEXT, 3, 10)), lambda a: a["rules"], seed, 0.3, log)
     new = {**task, "rules": rules, "questions": [dict(q) for q in task["questions"]]}
     for i, q in enumerate(new["questions"]):
-        q["options"] = describe(teacher, task["sentence"], new, q, seed + 1 + i, log)
-    return tidy(new, task["sentence"])
+        q["options"] = describe(teacher, wish(task), new, q, seed + 1 + i, log)
+    return tidy(new, wish(task))
 
 
 def questions_text(task):

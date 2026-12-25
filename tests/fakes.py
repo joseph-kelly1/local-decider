@@ -23,6 +23,10 @@ class FakeTeacher:
         if self.die_after is not None and self.calls > self.die_after:
             os._exit(9)     # like kill -9: no clean-up of any kind
         rng = random.Random(hashlib.sha256(f"{prompt}|{seed}".encode()).hexdigest())
+        if "ask" in schema["properties"]:
+            return {"answers_are": "named", "ask": [{"about": "toss-up", "question": "Pointless?", "why": "w", "answers": ["a", "b"]}] + [{"about": "close call", "question": f"Question {i}?", "why": "it matters", "answers": [f"guess {i}", f"second {i}"]} for i in range(3)]}
+        if all("useful" in v.get("enum", ()) for v in schema["properties"].values()):
+            return {k: "useful" for k in schema["properties"]}
         if "answers" in schema["properties"]:
             return {"answers": "with_input" if self.question == "pick" else "fixed"}
         if "areas" in schema["properties"]:

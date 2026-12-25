@@ -3,7 +3,7 @@ import json
 import random
 import time
 
-from . import engine, examples, pick, plan, report
+from . import ask, engine, examples, pick, plan, report
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
 from .teacher import Ollama
 
@@ -19,10 +19,11 @@ TOP_UPS = 2            # extra rounds for answers that came out short
 
 
 class Run:
-    def __init__(self, folder, address=None, restore=True, teacher=None, engine_module=engine):
+    def __init__(self, folder, address=None, restore=True, teacher=None, engine_module=engine, answer=None):
+        """answer(question, number, total) gets one answer from the person. Without it nobody is asked and the teacher guesses."""
         self.p = Project(folder)
         self.p.lock()
-        self.address, self.restore, self._teacher, self.engine = address, restore, teacher, engine_module
+        self.address, self.restore, self._teacher, self.engine, self.answer = address, restore, teacher, engine_module, answer
 
     # --- helpers
 
@@ -63,13 +64,32 @@ class Run:
 
     # --- steps
 
-    def plan(self):
-        sentence, seed = self.p.state["sentence"], self.seed("plan") + 1
+    def changing(self):
+        """Whether the options come with each input."""
         if "options_change" not in self.p.state:
-            self.p.state["options_change"] = pick.options_change(self.teacher, sentence, seed + 50, self.p.log)
+            self.p.state["options_change"] = pick.options_change(self.teacher, self.p.state["sentence"], self.seed("plan") + 51, self.p.log)
             self.p.save()
-        changing = self.p.state["options_change"]
-        task = (pick if changing else plan).make_plan(self.teacher, sentence, seed, self.p.log)
+        return self.p.state["options_change"]
+
+    def interview(self):
+        """The only moment the run needs the person. Every answer is saved at once, and the time they take isn't counted."""
+        state = self.p.state
+        if "plan" in state["done"] or not self.answer:
+            return
+        self.step("questions", "working out what to ask you", lambda: write_json(self.p.path("questions.json"), ask.questions(
+            self.teacher, state["sentence"], self.changing(), self.seed("plan") + 60, self.p.log)))
+        questions, answers = read_json(self.p.path("questions.json")), state.setdefault("answers", [])
+        for n, q in enumerate(questions[len(answers):], len(answers) + 1):
+            given = self.answer(q, n, len(questions))
+            answers.append({"question": q["question"], "answer": given})
+            self.p.save()
+
+    def plan(self):
+        sentence, seed, changing = self.p.state["sentence"], self.seed("plan") + 1, self.changing()
+        answers = self.p.state.get("answers", [])
+        wanted = ask.request(sentence, answers)
+        task = (pick if changing else plan).make_plan(self.teacher, wanted, seed, self.p.log)
+        task.update(sentence=sentence, request=wanted, answers=answers)
         write_json(self.p.path("task.json"), task)
         if changing:
             self.p.log(f"  {task['questions'][0]['instructions']}  [options come with each input]")
@@ -278,7 +298,7 @@ class Run:
         order = lines[:]
         random.Random(0).shuffle(order)
         levels = ["ready", "use with review", "not reliable"]
-        card = {"task": {k: task[k] for k in ("title", "sentence", "questions", "rules", "assumptions", "option_is", "fewest_options", "most_options") if k in task}, "model": model, "exam": exam,
+        card = {"task": {k: task[k] for k in ("title", "sentence", "answers", "questions", "rules", "assumptions", "option_is", "fewest_options", "most_options") if k in task}, "model": model, "exam": exam,
                 "untrained_exam": {q["id"]: report.measure(only(base, q["id"]), found["untrained"]["cutoffs"][q["id"]]) for q in task["questions"]},
                 "short": short, "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
                 "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "base": self.engine.START,
@@ -306,6 +326,7 @@ class Run:
 
     def go(self):
         try:
+            self.interview()
             if self.engine is engine:
                 engine.setup(self.p.log)
             self.step("plan", "planning the task", self.plan)

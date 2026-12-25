@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from local_decider import cli, examples, pick, plan, report, store, teacher
+from local_decider import ask, cli, examples, pick, plan, report, store, teacher
 from local_decider.run import MODES, Run, start
 from tests.fakes import FakeEngine, FakeTeacher
 
@@ -35,6 +35,42 @@ class RunTest(unittest.TestCase):
                 self.assertEqual(card["model"], "trained")
                 self.assertIn("Matches the teacher", (folder / "scorecard.md").read_text())
                 self.assertEqual(card["exam_size"], 30)
+
+    def test_answers_reach_the_teacher_and_are_asked_once(self):
+        folder, asked, prompts, stops = start("sort", name="asked"), [], [], []
+
+        def answer(question, number, total):
+            if len(asked) == 1 and not stops:
+                stops.append(1)
+                raise KeyboardInterrupt
+            asked.append((question["question"], number, total))
+            return f"my answer {number}"
+
+        def go():
+            t = FakeTeacher()
+            real = t.ask
+            t.ask = lambda prompt, *a, **k: (prompts.append(prompt), real(prompt, *a, **k))[1]
+            r = Run(folder, teacher=t, engine_module=FakeEngine(), answer=answer)
+            r.p.state["overrides"] = SMALL
+            r.p.save()
+            return r.go()
+
+        with self.assertRaises(KeyboardInterrupt):      # stopped at the second question
+            go()
+        prompts.clear()
+        card = go()
+        self.assertEqual(asked, [("Question 0?", 1, 3), ("Question 1?", 2, 3), ("Question 2?", 3, 3)])
+        for kind in ("plan the classifier", "Rewrite the description", "test data"):
+            self.assertTrue(all("my answer 2" in p for p in prompts if kind in p) and any(kind in p for p in prompts), kind)
+        text = (folder / "scorecard.md").read_text()
+        self.assertIn("- Question 1? **my answer 2**", text)
+        self.assertIn("> sort\n", text)
+        self.assertEqual(len(card["task"]["answers"]), 3)
+
+    def test_understands_typed_answers(self):
+        q = {"answers": ["billing", "shipping"]}
+        for typed, meant in (("", "billing"), ("2", "shipping"), ("1, 2", "billing; shipping"), ("3", None), ("0", None), ("30", "30"), ("  the  sales team ", "the sales team"), ("2 days", "2 days")):
+            self.assertEqual(ask.understand(q, typed), meant, typed)
 
     def test_options_that_come_with_each_input(self):
         folder = start("pick a reply", name="pick")

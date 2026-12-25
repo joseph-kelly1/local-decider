@@ -4,15 +4,15 @@ Status: draft 2, 2026-12-24. The command-line version (M1) works with Ollama; th
 
 ## What it is
 
-An open-source app that turns one sentence into a small decision model that runs on your own computer.
+An open-source app that turns one sentence, and your answers to a few questions, into a small decision model that runs on your own computer.
 
 **Who it's for:** people who don't write code and have ordinary hardware.
 
-**v1 succeeds when:** someone signs in, types one sentence, walks away, and comes back to a working local model that beats the untrained one. The target is an afternoon, to be confirmed in M0.
+**v1 succeeds when:** someone signs in, types one sentence, answers a few questions, walks away, and comes back to a working local model that beats the untrained one. The target is an afternoon, to be confirmed in M0.
 
 ## Principles
 
-1. **Hands-off.** After sign-in and one sentence, the app never needs the user again. It asks no questions and waits for no approvals.
+1. **A few questions, then hands-off.** The app asks up to six important questions about the sentence, all at the start. After that it never needs the user again: no approvals, no labelling. **Users never have to supply examples.**
 2. **The decision model is always local.** It trains and runs on the user's machine and doesn't need the internet once downloaded.
 3. **It decides; it can't talk.** The text output layer is removed and replaced with a decision layer that can only choose from the options it is given.
 4. **Bring your own teacher.** Connect an account you already have, or use Ollama. API keys are optional.
@@ -32,19 +32,29 @@ An open-source app that turns one sentence into a small decision model that runs
 
 1. **Connect a teacher** (first time only).
 2. **Type one sentence.** For example, "Sort support messages into billing, shipping or returns."
-3. **Leave.** The app shows progress but needs nothing. It survives closing the browser or restarting the app.
-4. **Come back to a finished model** with a scorecard, a box to try it, and a local API that is already running.
+3. **Answer a few questions.** Each comes with suggested answers and a best guess, so pressing Enter is enough.
+4. **Leave.** The app shows progress but needs nothing. It survives closing the browser or restarting the app.
+5. **Come back to a finished model** with a scorecard, a box to try it, and a local API that is already running.
 
 **Always optional, never prompted during a run:**
 - Open "What I assumed" to see the rules the teacher chose. Changing one starts a new version.
 - Mark a wrong decision while trying the model. The next version learns from it.
-- Drop in a CSV or JSONL file of real examples when typing the sentence.
 
-## How it works without asking
+## What it asks
+
+The teacher reads the sentence and asks only what would change the model's answers:
+
+- Which answers to choose between, if the sentence leaves that open
+- Close calls it can't settle alone, such as "If I say 'Play some jazz', is that music or smart home?"
+- Where the inputs come from, and preferences only the user knows
+
+The code drops questions of a kind that can't matter for this sentence, and a second teacher request drops ones that are already settled. The answers go into every later request to the teacher and are listed on the scorecard. With nobody at the keyboard, or with `--no-questions`, the teacher guesses and lists its guesses.
+
+## How it works without asking more
 
 | Normally a question | What the app does |
 |---|---|
-| What exactly do you mean? | The teacher makes a sensible guess and lists its assumptions in the results |
+| Anything the questions didn't cover | The teacher makes a sensible guess and lists its assumptions in the results |
 | Is this task plan right? | A separate teacher request reviews the plan against the original sentence and fixes it |
 | What's the right answer here? | The teacher labels each example several times, independently (see "Labels") |
 | Should I train? | Decided by the scores |
@@ -129,8 +139,7 @@ Antigravity also collects interactions to improve Google's products, depending o
 
 ## Privacy
 
-- The connect screen says plainly what a cloud teacher receives: the sentence and the task the teacher builds from it.
-- Imported real examples stay on this computer and are never sent to a cloud teacher unless the user turns that on in settings.
+- The connect screen says plainly what a cloud teacher receives: the sentence, your answers and the task the teacher builds from them.
 - The app has no telemetry.
 
 ## Provider terms on training
@@ -234,16 +243,16 @@ If training didn't beat the untrained model, deliver the untrained one and say s
 
 ## Scorecard
 
-- **Main score:** "Matches the teacher 93% of the time (±2)." It says "matches the teacher", not "is correct", unless real examples were supplied.
+- **Main score:** "Matches the teacher 93% of the time (±2)." It says "matches the teacher", not "is correct".
 - The untrained model's score and the most-common-answer score, for comparison
 - **How much it can handle alone**, for example "Confident on 70% of messages; matches the teacher on 97% of those"
 - How often the task itself was unclear
 - What the teacher assumed
 - A few right and wrong examples, speed on this machine, and a verdict: ready, use with review, or not reliable
 
-## What hands-off can't catch
+## What the questions can't catch
 
-If the teacher misreads the sentence, the exam will contain the same misreading and the score will still look good. The app reduces this with the plan review, visible assumptions and an optional second teacher, but can't remove it.
+If the teacher misreads the sentence and doesn't ask about it, the exam will contain the same misreading and the score will still look good. The app reduces this with its questions, the plan review, visible assumptions and an optional second teacher, but can't remove it.
 
 **We check this so users don't have to.** In M2, we run the app on public datasets that people have already labelled, giving it only one sentence. We then compare its reported score with the real one and publish the gap.
 
