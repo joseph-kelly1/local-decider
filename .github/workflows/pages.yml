@@ -1,0 +1,32 @@
+name: pages in every browser
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: ["try-*"]
+    paths: [local_decider/pages/**, tests/pages_check.py, .github/workflows/pages.yml]
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  pages:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{os: macos-latest, browser: webkit}, {os: ubuntu-latest, browser: firefox}, {os: windows-latest, browser: chromium}]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: pip install playwright && playwright install --with-deps ${{ matrix.browser }}
+      - run: python tests/pages_check.py ${{ matrix.browser }} pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.browser }}
+          path: pictures
+          retention-days: 3
