@@ -18,6 +18,7 @@ import os
 import random
 import signal
 import sys
+import threading
 import time
 
 SIZES = {"large": ("MoritzLaurer/deberta-v3-large-zeroshot-v2.0-c", "b2730f16019076bb0009481121efbe4705e0e378"),
@@ -26,6 +27,7 @@ MAX_INPUT = 1024          # tokens in the text, the question and one option toge
 BATCH = 8                 # examples per training step
 SCORE_TOKENS = {"cuda": 16384, "cpu": 2048}       # how much is read at once when scoring
 SAVE_EVERY = 600          # seconds of training between safety copies, so short runs never write one
+STOP = []                 # filled when somebody asked to stop
 
 
 class TooLong(ValueError):
@@ -276,7 +278,7 @@ def train(a):
             trainer.recompute()
         del s
         print(f"continuing at step {first}/{steps}", flush=True)
-    kept, asked = time.time(), []
+    kept, asked = time.time(), STOP
     for kind in (signal.SIGTERM, signal.SIGINT):        # asked to stop: save after this step, then end
         signal.signal(kind, lambda *_: asked.append(1))
     for n in range(first, steps):
@@ -292,8 +294,7 @@ def train(a):
             kept = time.time()
             if asked:
                 sys.exit("paused; everything so far is saved")
-    import resource
-    peak, ram = torch.cuda.max_memory_reserved() / 2**30 if a["device"] == "cuda" else 0, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2**20 if sys.platform == "linux" else 2**30)
+    peak, ram = torch.cuda.max_memory_reserved() / 2**30 if a["device"] == "cuda" else 0, most_memory()
     model.net.half().save_pretrained(a["out"])
     model.tok.save_pretrained(a["out"])
     if os.path.exists(saved):
@@ -303,8 +304,48 @@ def train(a):
     print(json.dumps({"trained": True, "peak_gb": round(peak, 2), "peak_ram_gb": round(ram, 2), "room": trainer.room}), flush=True)
 
 
+def most_memory():
+    """The most ordinary memory this process has used so far, in GB."""
+    if sys.platform != "win32":
+        import resource
+        return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2**20 if sys.platform == "linux" else 2**30)
+    import ctypes
+    from ctypes import wintypes
+    counts = (ctypes.c_size_t * 9)()        # PROCESS_MEMORY_COUNTERS: two 4-byte numbers, then the peak
+    ctypes.cast(counts, ctypes.POINTER(wintypes.DWORD))[0] = ctypes.sizeof(counts)
+    call = ctypes.windll.kernel32.K32GetProcessMemoryInfo
+    call.argtypes = wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD
+    call(wintypes.HANDLE(-1), counts, ctypes.sizeof(counts))
+    return counts[1] / 2**30
+
+
+def input_closed():
+    """Has the program that started this one closed our input, or ended? Asked again and again, because a waiting read
+    would block other parts of Python on Windows."""
+    if sys.platform != "win32":
+        import select
+        return bool(select.select([0], [], [], 0)[0]) and not os.read(0, 1024)
+    import ctypes
+    import msvcrt
+    return not ctypes.windll.kernel32.PeekNamedPipe(ctypes.c_void_p(msvcrt.get_osfhandle(0)), None, 0, None, None, None)
+
+
+def tied(saves):
+    """End together with the program that started this one. A training saves first."""
+    def watch():
+        while not input_closed():
+            time.sleep(.5)
+        STOP.append(1)
+        if not saves:
+            os._exit(1)
+    if os.environ.get("LOCAL_DECIDER_TIED"):
+        threading.Thread(target=watch, daemon=True).start()
+
+
 def main():
     command, args = sys.argv[1], sys.argv[2:]
+    if command in ("train", "score"):
+        tied(command == "train")
     if command == "train":
         return train(json.loads(args[0]))
     model = Model(args[0], args[1])

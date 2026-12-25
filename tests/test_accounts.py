@@ -2,7 +2,6 @@ import contextlib
 import io
 import json
 import os
-import shutil
 import sys
 import tempfile
 import time
@@ -12,6 +11,7 @@ from unittest import mock
 
 from local_decider import accounts, cli, teacher
 from local_decider.plan import TEXT, listing, obj
+from tests.fakes import fake_program, only_these
 
 
 class AccountsTest(unittest.TestCase):
@@ -22,9 +22,8 @@ class AccountsTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.dir = Path(tmp.name)
         for name in ("claude", "codex", "agy"):
-            shutil.copy(Path(__file__).with_name("fake_program.py"), self.dir / name)
-            (self.dir / name).chmod(0o755)
-        for p in (mock.patch.dict(os.environ, {"PATH": f"{self.dir}:/usr/bin:/bin", "HOME": tmp.name, "ANTHROPIC_API_KEY": "someone-elses"}),
+            fake_program(self.dir, name)
+        for p in (mock.patch.dict(os.environ, {**only_these(self.dir), "ANTHROPIC_API_KEY": "someone-elses"}),
                   mock.patch.dict(accounts.PROVIDERS, {"claude": accounts.Claude(), "chatgpt": accounts.ChatGPT(), "google": accounts.Google()})):
             p.start()
             self.addCleanup(p.stop)
@@ -41,6 +40,7 @@ class AccountsTest(unittest.TestCase):
         self.addCleanup(attempt.stop)
         return attempt
 
+    @unittest.skipIf(sys.platform == "win32", "there the program opens the page by itself")
     def test_claude_on_this_computer_needs_no_code(self):
         (self.dir / "approve").touch()
         attempt = self.sign_in("claude")

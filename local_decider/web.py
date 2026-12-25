@@ -2,6 +2,7 @@
 
 Whoever can open it can start programs here, so every request needs the key from the link that the app prints (kept in a cookie
 after that), and requests sent by other websites are refused."""
+import getpass
 import hmac
 import json
 import os
@@ -18,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import accounts, engine, jobs, machine, pick, remote, timing, use
+from . import accounts, engine, jobs, machine, pick, remote, system, timing, use
 from .run import projects_dir, start
 from .store import home, read_json, slug, write_json
 from .teacher import PREFERRED, Server, TeacherError, _call
@@ -535,11 +536,15 @@ def already_open(port):
         return False
 
 
+class Listener(ThreadingHTTPServer):
+    allow_reuse_address = not system.WINDOWS        # there it would let two apps listen at the same address
+
+
 def server(address="127.0.0.1", port=0):
     kind = type("Handler", (Handler,), {"key": the_key()})
     for p in [port] if port else range(PORT, PORT + 20):
         try:
-            made = ThreadingHTTPServer((address, p), kind)
+            made = Listener((address, p), kind)
             made.daemon_threads = True
             return made
         except OSError as error:
@@ -563,7 +568,7 @@ def serve(address="127.0.0.1", port=0, browser=True):
     if address not in ("127.0.0.1", "localhost", "::1"):
         print(f"Other computers can reach it as http://{socket.gethostname()}:{port}/?key=... The connection isn't encrypted, so only do this on a network you trust.", flush=True)
     elif not accounts.has_browser():
-        print(f"Is your browser on another computer? Run this there, then open the same link:\n  ssh -L {port}:127.0.0.1:{port} {os.environ.get('USER', 'you')}@{socket.gethostname()}", flush=True)
+        print(f"Is your browser on another computer? Run this there, then open the same link:\n  ssh -L {port}:127.0.0.1:{port} {getpass.getuser()}@{socket.gethostname()}", flush=True)
     print("Press Ctrl+C to close the app. A training that is running carries on.", flush=True)
     open_it(link)
     try:

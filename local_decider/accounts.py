@@ -8,7 +8,6 @@ import os
 import re
 import shlex
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,6 +15,7 @@ import threading
 import time
 from pathlib import Path
 
+from . import system
 from .teacher import LimitReached, SignedOut, TeacherError
 
 ORDER = "Write only what is asked for, from the request alone. Don't use tools, files or the web, and don't ask questions."
@@ -32,23 +32,24 @@ def _environment(extra=None):
     """The person's own settings, minus keys that would quietly bill another account than the one they signed in with."""
     dropped = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "CLAUDECODE"}
     env = {k: v for k, v in os.environ.items() if k not in dropped and not k.startswith("CLAUDE_CODE_")}
-    env["PATH"] = os.pathsep.join([env.get("PATH", ""), *(str(Path.home() / p) for p in (".local/bin", ".claude/local", ".codex/bin"))])
+    usual = [Path.home() / p for p in (".local/bin", ".claude/local", ".codex/bin")] + [Path(env.get("LOCALAPPDATA", ""), p) for p in ("Programs/OpenAI/Codex/bin", "agy/bin") if system.WINDOWS]
+    env["PATH"] = os.pathsep.join([env.get("PATH", ""), *map(str, usual)])
     return {**env, **(extra or {})}
 
 
 def _start(args, env=None, cwd=None, stderr=subprocess.PIPE):
-    return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, text=True, encoding="utf-8", errors="replace",
-                            env=_environment(env), cwd=cwd or tempfile.gettempdir(), start_new_session=True)
+    return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=stderr, encoding="utf-8", errors="replace",
+                            env=_environment(env), cwd=cwd or tempfile.gettempdir(), **system.alone())
 
 
 def _stop(process):
-    for sign in (signal.SIGTERM, signal.SIGKILL):
+    for hard in (False, True):
         if process.poll() is not None:
             break
+        system.end(process.pid, hard)
         try:
-            os.killpg(process.pid, sign)
             process.wait(3)
-        except (OSError, subprocess.TimeoutExpired):
+        except subprocess.TimeoutExpired:
             pass
     try:
         process.stdin.close()
@@ -163,14 +164,15 @@ def _printed_link(sign_in, process, hosts, seconds=60):
 
 class Provider:
     """What the three have in common."""
-    key = name = program = install = about = note = ""
+    key = name = program = install = install_windows = about = note = ""
     hosts = ()
 
     def __init__(self):
         self._status, self._models = None, None
 
     def path(self):
-        return shutil.which(self.program, path=_environment()["PATH"])
+        """Only a real program on Windows: a script there can't be handed every character safely."""
+        return shutil.which(self.program + (".exe" if system.WINDOWS else ""), path=_environment()["PATH"])
 
     def status(self, fresh=False):
         """{"installed", "signed_in", "plan"}, remembered for a minute because asking takes a second or two."""
@@ -192,9 +194,8 @@ class Provider:
 
     def add_program(self, log=lambda line: None):
         """Install the official program with the provider's own installer, for this user only."""
-        if sys.platform == "win32":
-            raise TeacherError(f"Please install {self.program} from {self.name}'s website first.")
-        code, out, err = _run(["bash", "-c", "set -o pipefail; " + self.install], timeout=900)
+        code, out, err = _run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", f"$ErrorActionPreference = 'Stop'; $env:CODEX_NON_INTERACTIVE = '1'; irm {self.install_windows} | iex"]
+                              if system.WINDOWS else ["bash", "-c", "set -o pipefail; " + self.install], timeout=900)
         for line in (out + err).splitlines()[-5:]:
             log("  " + TERMINAL.sub("", line)[:200])
         self._status = None
@@ -211,7 +212,7 @@ class Provider:
 class Claude(Provider):
     key, name, program = "claude", "Claude", "claude"
     about = "Uses your Claude plan through Anthropic's Claude Code program."
-    install = "curl -fsSL https://claude.ai/install.sh | bash"
+    install, install_windows = "curl -fsSL https://claude.ai/install.sh | bash", "https://claude.ai/install.ps1"
     hosts = ("claude.ai", "claude.com", "anthropic.com")
     note = "Anthropic's rules limit using answers to train AI models. Its help page allows small sorting models like these, but its newer usage policy asks for permission first. It's your account, so check that you're comfortable with that."
 
@@ -231,12 +232,14 @@ class Claude(Provider):
     def sign_in(self, attempt):
         with tempfile.TemporaryDirectory(prefix="local-decider-") as folder:
             # stands in for the web browser: it notes down the page that the program wants to open, and our own page shows it
+            # (On Windows it opens the page by itself.)
             link, helper = Path(folder, "link"), Path(folder, "browser")
-            helper.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {shlex.quote(str(link))}.part && mv {shlex.quote(str(link))}.part {shlex.quote(str(link))}\n")
-            helper.chmod(0o700)
-            process = attempt.process = _start([self.path(), "auth", "login", "--claudeai"], {"BROWSER": str(helper)}, folder, subprocess.STDOUT)
+            if not system.WINDOWS:
+                helper.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {shlex.quote(str(link))}.part && mv {shlex.quote(str(link))}.part {shlex.quote(str(link))}\n")
+                helper.chmod(0o700)
+            process = attempt.process = _start([self.path(), "auth", "login", "--claudeai"], {} if system.WINDOWS else {"BROWSER": str(helper)}, folder, subprocess.STDOUT)
             printed, opened = _printed_link(attempt, process, self.hosts), None
-            for _ in range(20 if attempt.here else 0):
+            for _ in range(20 if attempt.here and not system.WINDOWS else 0):
                 opened = opened or next(_links(link.read_text() if link.exists() else "", self.hosts), None)
                 if opened:
                     break
@@ -265,7 +268,7 @@ class Claude(Provider):
 class ChatGPT(Provider):
     key, name, program = "chatgpt", "ChatGPT", "codex"
     about = "Uses your ChatGPT plan through OpenAI's Codex program."
-    install = "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh"
+    install, install_windows = "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh", "https://chatgpt.com/codex/install.ps1"
     hosts = ("openai.com", "chatgpt.com")
     note = "OpenAI's rules for personal plans don't allow training models that compete with OpenAI, and don't mention small sorting models like these. It's your account, so check that you're comfortable with that."
     OFF = ("shell_tool", "unified_exec", "apps", "plugins", "hooks", "image_generation", "view_image", "browser_use", "computer_use", "goals", "multi_agent")
@@ -316,7 +319,7 @@ class ChatGPT(Provider):
 class Google(Provider):
     key, name, program = "google", "Google", "agy"
     about = "Uses your Google AI plan through Google's Antigravity program."
-    install = "curl -fsSL https://antigravity.google/cli/install.sh | bash"
+    install, install_windows = "curl -fsSL https://antigravity.google/cli/install.sh | bash", "https://antigravity.google/cli/install.ps1"
     hosts = ("accounts.google.com",)
     note = "Google's rules don't allow using its answers to develop AI models, and Google may use what is sent to improve its products. It's your account, so check that you're comfortable with that."
 
@@ -340,6 +343,8 @@ class Google(Provider):
         _run([self.path(), "logout"])
 
     def ask(self, model, prompt, schema):
+        if system.WINDOWS and len(prompt) + len(json.dumps(schema)) > 30000:
+            raise TeacherError("This request is too long for Google's program on Windows. Please use another teacher.")
         with tempfile.TemporaryDirectory(prefix="local-decider-") as folder:
             code, out, err = _run([self.path(), "--output-format", "json", "--json-schema", json.dumps(schema), "--model", model, "--mode", "plan", "--sandbox", "--disable-slash-commands",
                                    "--print", f"{ORDER}\n\n{prompt}"], timeout=ASK_TIMEOUT, cwd=folder)

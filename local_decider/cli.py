@@ -96,7 +96,8 @@ def connect(a):
     if not a.account:
         for key, p in accounts.PROVIDERS.items():
             s = p.status()
-            print(f"{key:9} {p.name:8} {'connected' + (f' ({s["plan"]})' if s['plan'] else '') if s['signed_in'] else 'not connected'}")
+            plan = f" ({s['plan']})" if s["plan"] else ""
+            print(f"{key:9} {p.name:8} {'connected' + plan if s['signed_in'] else 'not connected'}")
         return
     p = accounts.PROVIDERS[a.account]
     print(f"{p.about}\nThis app never sees your password or login.\n\nWorth knowing: {p.note}\n")
@@ -149,6 +150,9 @@ def disconnect(a):
 
 
 def main(words=None):
+    for out in (sys.stdout, sys.stderr):        # an old Windows terminal can't show every letter; that must not end a run
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(errors="replace")
     top = argparse.ArgumentParser(prog="local-decider", description=__doc__)
     sub = top.add_subparsers(dest="command")
 

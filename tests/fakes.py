@@ -4,9 +4,32 @@ import json
 import os
 import random
 import re
+import shutil
+import sys
 from pathlib import Path
 
 WORDS = "amber boat candle drift ember fjord grape hollow iris jungle kettle lemon marble nectar orbit pebble quartz ribbon saddle timber umbrella velvet willow yonder zephyr".split()
+
+
+def fake_program(folder, name):
+    """Put a stand-in for a provider's program there (fake_program.py). Windows only starts real .exe files, so there it goes into one."""
+    source = Path(__file__).with_name("fake_program.py")
+    if sys.platform != "win32":
+        shutil.copy(source, folder / name)
+        return (folder / name).chmod(0o755)
+    import io
+    import zipfile
+    from pip._vendor import distlib
+    pack = io.BytesIO()
+    with zipfile.ZipFile(pack, "w") as z:
+        z.writestr("__main__.py", source.read_text(encoding="utf-8"))
+    (folder / f"{name}.exe").write_bytes(Path(distlib.__file__).with_name("t64.exe").read_bytes() + f'#!"{sys.executable}"\r\n'.encode() + pack.getvalue())
+
+
+def only_these(folder):
+    """The settings with which none of the real programs, accounts or files of whoever runs the tests can be found."""
+    system = f"{os.environ.get('SystemRoot')}\\System32" if sys.platform == "win32" else "/usr/bin:/bin"
+    return {"PATH": f"{folder}{os.pathsep}{system}", "HOME": str(folder), "USERPROFILE": str(folder), "LOCALAPPDATA": str(folder)}
 
 
 class FakeTeacher:

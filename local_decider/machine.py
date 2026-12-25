@@ -22,6 +22,26 @@ def _first(pattern, text):
     return found.group(1).strip() if found else ""
 
 
+def _windows():
+    """(memory, free memory, processor, "AMD" if there is such a card)"""
+    import ctypes
+    import winreg
+    memory = (ctypes.c_ulonglong * 8)()         # MEMORYSTATUSEX: two 4-byte numbers, then total and free
+    ctypes.cast(memory, ctypes.POINTER(ctypes.c_ulong))[0] = ctypes.sizeof(memory)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(memory)
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as k:
+        cpu = winreg.QueryValueEx(k, "ProcessorNameString")[0]
+    cards = _said("powershell", "-NoProfile", "-Command", "(Get-CimInstance Win32_VideoController).Name")
+    return memory[1] / 2**30, memory[2] / 2**30, cpu, "AMD" if re.search(r"AMD|Radeon", cards) else ""
+
+
+def _mac():
+    pages = _said("vm_stat")
+    size = int(_first(r"page size of (\d+)", pages) or 4096)
+    free = sum(int(_first(r"^Pages %s:\s+(\d+)" % k, pages) or 0) for k in ("free", "inactive", "speculative", "purgeable"))
+    return int(_said("sysctl", "-n", "hw.memsize") or 0) / 2**30, free * size / 2**30, _said("sysctl", "-n", "machdep.cpu.brand_string"), "Apple" if platform.machine() == "arm64" else ""
+
+
 def look(folder):
     """The plain facts. Sizes are in GB."""
     system, there = platform.system(), folder
@@ -34,8 +54,9 @@ def look(folder):
             cards.append({"name": part[0].replace("NVIDIA ", "").replace("GeForce ", ""), "total": int(part[1]) / 1024, "free": int(part[2]) / 1024})
     other = ""
     if system == "Darwin":
-        total = int(_said("sysctl", "-n", "hw.memsize") or 0) / 2**30
-        free, cpu, other = total / 2, _said("sysctl", "-n", "machdep.cpu.brand_string"), "Apple" if platform.machine() == "arm64" else ""
+        total, free, cpu, other = _mac()
+    elif system == "Windows":
+        total, free, cpu, other = _windows()
     else:
         memory = open("/proc/meminfo").read() if os.path.exists("/proc/meminfo") else ""
         total, free = (int(_first(r"^%s:\s+(\d+)" % k, memory) or 0) / 2**20 for k in ("MemTotal", "MemAvailable"))
@@ -46,12 +67,17 @@ def look(folder):
         cores = len(os.sched_getaffinity(0))
     except AttributeError:
         cores = os.cpu_count() or 1
-    return {"name": socket.gethostname(), "system": system, "cards": cards, "other_card": other, "memory": total, "memory_free": free,
+    return {"name": re.sub(r"\.(local|lan|home)$", "", socket.gethostname()), "system": system, "chip": platform.machine().lower(), "cards": cards, "other_card": other, "memory": total, "memory_free": free,
             "cpu": re.sub(r"\((R|TM)\)|\bCPU\b|@.*|\d+-Core Processor|Processor", "", cpu).strip(), "cores": cores, "disk_free": shutil.disk_usage(there).free / 1e9,
             "engine": any(os.path.exists(os.path.join(folder, "engine", e, "ready")) for e in (os.listdir(os.path.join(folder, "engine")) if os.path.isdir(os.path.join(folder, "engine")) else []))}
 
 
 # --- is it enough? ---------------------------------------------------------------------------------------------------------------
+
+# there is no PyTorch for these any more, or not yet
+UNSUPPORTED = {("Darwin", "x86_64"): "Training needs a Mac with an Apple chip (M1 or newer), and this one has an Intel chip.",
+               ("Windows", "arm64"): "Training doesn't work yet on Windows computers with an ARM chip."}
+
 
 def judge(found, limits=None):
     """{"level": "good", "slow" or "no", "title", "text", "rows": [{"name", "text", "level"}], "size", "minutes" of training, and what the sliders need}"""
@@ -70,8 +96,8 @@ def judge(found, limits=None):
             {"name": "Processor", "level": "good" if card or found["cores"] >= 8 else "ok", "text": (f"{found['cpu']}, " if found["cpu"] else "") + f"{found['cores']} cores"},
             {"name": "Disk", "level": "good" if found["disk_free"] >= need else "no", "text": f"{found['disk_free']:.0f} GB free, needs about {need} GB"}]
     wrong = [r for r in rows if r["level"] == "no"]
-    if found["system"] not in ("Linux", "Darwin"):
-        level, title, text = "no", "This system isn't supported yet", "On Windows, install WSL and start this app inside it."
+    if (found["system"], found["chip"]) in UNSUPPORTED:
+        level, title, text = "no", "This computer can't do the training", UNSUPPORTED[found["system"], found["chip"]] + " You can still use another computer for it."
     elif wrong:
         level, title = "no", "This computer isn't enough"
         text = " ".join({"Disk": f"Free up some disk space first: about {need} GB are needed.", "Memory": "Training needs at least 4 GB of memory."}[r["name"]] for r in wrong)
@@ -80,9 +106,14 @@ def judge(found, limits=None):
         text = ("It can train the larger, more accurate model. " if size == "large" else "It can train the smaller model, which is a little less accurate. ") + f"The training itself should take {about(minutes)}."
     else:
         level, title, text = "slow", "This computer can do it, slowly", f"Without a graphics card it can use, the processor trains the smaller, slightly less accurate model. That should take {about(minutes)}."
-    return {"level": level, "title": title, "text": text, "rows": rows, "size": size, "minutes": minutes, "name": found["name"], "cores": found["cores"], "usual_cores": found["cores"] if card else max(1, min(8, found["cores"] // 2)),
+    return {"level": level, "title": title, "text": text, "rows": rows, "size": size, "minutes": minutes, "name": found["name"], "cores": found["cores"], "usual_cores": found["cores"] if card else usual_cores(found["cores"]),
             "ram": None if card else {"least": RAM[0], "plenty": min(RAM[1], max(RAM[0], int(found["memory"]))), "total": round(found["memory"])},
             "gpu": {"total": round(best["total"]), "least": NEEDS[size][0], "plenty": NEEDS[size][1]} if card else None}
+
+
+def usual_cores(cores):
+    """More threads than this slow each other down, and other programs need cores too."""
+    return max(1, min(8, cores // 2))
 
 
 def training_minutes(size, gpu_gb, cores, examples=300):

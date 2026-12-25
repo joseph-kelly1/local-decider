@@ -1,16 +1,16 @@
 """The engine runs the small model. It lives in its own environment and is only ever started as a separate program."""
-import ctypes
 import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
 from pathlib import Path
 
+from . import system
 from .engine_worker import SIZES
+from .machine import usual_cores
 from .store import home, read_json, write_json
 
 WORKER = str(Path(__file__).with_name("engine_worker.py"))
@@ -19,6 +19,7 @@ PACKAGES = ["torch==2.8.0", "transformers==5.17.0", "tokenizers==0.23.2", "safet
 NEEDS = {"large": (6, 10), "base": (3, 5)}
 RAM = 3, 7              # the same for ordinary memory when the processor does the training. With a graphics card it is always about the same
 RATE = {"large": 2e-5, "base": 3e-5}
+BUSY = []               # work that saves something when it is stopped
 MOST_OPTIONS = 10       # with more, an example practises on its answer and some of the others, different ones each round: a third faster and just as good
 
 
@@ -38,7 +39,7 @@ class OutOfMemory(EngineError):
 
 def engine_python():
     given = os.environ.get("LOCAL_DECIDER_ENGINE")
-    return Path(given).expanduser() if given else home() / "engine" / PACKAGES[0].replace("==", "-") / "bin" / "python"
+    return Path(given).expanduser() if given else home() / "engine" / PACKAGES[0].replace("==", "-") / ("Scripts/python.exe" if system.WINDOWS else "bin/python")
 
 
 def find_uv():
@@ -70,8 +71,9 @@ def setup(log=print):
     if not uv:
         raise SystemExit("Installing the engine needs uv, which isn't installed. See https://docs.astral.sh/uv/")
     log(f"installing the engine (once; {'about 7 GB' if gpus() else 'about 1 GB'})")
-    # without a graphics card the ordinary Linux package would bring gigabytes that can't be used
-    plain = ["--index", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match"] if sys.platform == "linux" and not gpus() else []
+    # the ordinary package brings gigabytes for graphics cards on Linux, needed or not, and never brings them on Windows
+    kind = "cpu" if sys.platform == "linux" and not gpus() else "cu128" if system.WINDOWS and gpus() else ""
+    plain = ["--index", f"https://download.pytorch.org/whl/{kind}", "--index-strategy", "unsafe-best-match"] if kind else []
     for step in ([uv, "venv", "-q", "--clear", "--python", "3.12", str(folder)], [uv, "pip", "install", "-q", "--python", str(python), *PACKAGES, *plain]):
         if subprocess.run(step).returncode:
             raise SystemExit(f"Installing the engine failed at: {' '.join(step[:3])}")
@@ -130,25 +132,21 @@ def free_gpu(teacher, log, size, wait=1800, cards=None):
 
 # --- running it ------------------------------------------------------------------------------------------------------------
 
-def _die_with_parent():
-    """Linux: if this program is killed, its training process ends too, so a resumed run never competes with an old one."""
-    if sys.platform == "linux":
-        ctypes.CDLL(None).prctl(1, signal.SIGTERM)
-
-
 def _environment(gpu):
-    python = engine_python()
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "CUDA_VISIBLE_DEVICES": "" if gpu is None else str(gpu)}
-    if gpu is None:    # more threads than this slow each other down, and other programs need cores too
-        env.setdefault("OMP_NUM_THREADS", str(LIMITS["cores"] or max(1, min(8, (os.cpu_count() or 2) // 2))))
+    env = {**os.environ, **system.utf8(), "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+           **({"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"} if sys.platform == "linux" else {}), "CUDA_VISIBLE_DEVICES": "" if gpu is None else str(gpu)}
+    if gpu is None:
+        env.setdefault("OMP_NUM_THREADS", str(LIMITS["cores"] or usual_cores(os.cpu_count() or 2)))
     return env
 
 
 def _run(args, gpu, logfile, on_line=lambda line: None):
+    """The worker stops when its input closes, which also happens when this program is killed. So a resumed run never competes with an old one."""
     with open(logfile, "a", encoding="utf-8") as out:
-        process = subprocess.Popen([str(engine_python()), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
-                                   env=_environment(gpu), preexec_fn=_die_with_parent if os.name == "posix" else None)
+        process = subprocess.Popen([str(engine_python()), *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
+                                   env={**_environment(gpu), "LOCAL_DECIDER_TIED": "1"})
         tail = []
+        BUSY.append(process)
         try:
             for line in process.stdout:
                 out.write(line)
@@ -156,13 +154,18 @@ def _run(args, gpu, logfile, on_line=lambda line: None):
                 tail = (tail + [line])[-200:]
                 on_line(line)
         except BaseException:       # paused: let it save where it is, and don't leave it running alone
-            process.terminate()
+            process.stdin.close()
             try:
                 process.wait(60)
             except subprocess.TimeoutExpired:
                 process.kill()
             raise
-    if process.wait():
+        finally:
+            BUSY.remove(process)
+    code = process.wait()
+    process.stdin.close()
+    process.stdout.close()
+    if code:
         text = "".join(tail)
         if "out of memory" in text.lower():
             raise OutOfMemory("out of GPU memory")
@@ -217,7 +220,7 @@ def train(data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda
     side.mkdir(exist_ok=True)
     _run([WORKER, "train", json.dumps(settings(data, side, gpu, free, size, rounds, seed))], gpu, logfile, progress(log, on_step))
     shutil.rmtree(out, ignore_errors=True)
-    side.rename(out)
+    system.patiently(lambda: side.rename(out))
 
 
 class Decider:
@@ -226,7 +229,7 @@ class Decider:
     def __init__(self, run, gpu, logfile, offline=True):
         self.err = open(logfile, "a", encoding="utf-8")
         self.process = subprocess.Popen([str(engine_python()), WORKER, "decide", str(run), "cpu" if gpu is None else "cuda"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=self.err, text=True, env={**_environment(gpu), **({"HF_HUB_OFFLINE": "1"} if offline else {})}, preexec_fn=_die_with_parent if os.name == "posix" else None)
+                                        stderr=self.err, encoding="utf-8", env={**_environment(gpu), **({"HF_HUB_OFFLINE": "1"} if offline else {})})
         self._read(logfile)
 
     def _read(self, logfile=""):

@@ -1,6 +1,6 @@
 """The browser app with stand-ins for the teacher, the training and the accounts, for looking at the pages and for test_web.py.
     python -m tests.demo <folder for its files> [port]"""
-import json, os, random, shutil, sys, time      # noqa: E401
+import json, os, random, sys, time      # noqa: E401
 from pathlib import Path
 from unittest import mock
 
@@ -9,7 +9,7 @@ if __name__ == "__main__":
     os.environ["LOCAL_DECIDER_HOME"] = sys.argv[1]
 from local_decider import accounts, engine, find, jobs, run, teacher, web      # noqa: E402
 from local_decider.store import home                                  # noqa: E402
-from tests.fakes import FakeEngine, FakeTeacher                       # noqa: E402
+from tests.fakes import FakeEngine, FakeTeacher, fake_program, only_these                       # noqa: E402
 
 SPEED = float(os.environ.get("DEMO_SECONDS", ".15"))
 QUESTIONS = [("A customer wants money back because the parcel came late. Who gets the message?", "It fits two of your groups, so this decides many messages", ["delivery", "billing", "returns"]),
@@ -72,8 +72,8 @@ def patch():
     # never the real accounts, programs or installers of whoever runs this
     fakes = home() / "fake-programs"
     fakes.mkdir(parents=True, exist_ok=True)
-    os.environ.update(HOME=str(fakes), PATH=f"{fakes}:/usr/bin:/bin")
-    put = lambda name: (shutil.copy(HERE / "fake_program.py", fakes / name), (fakes / name).chmod(0o755))
+    os.environ.update(only_these(fakes))
+    put = lambda name: fake_program(fakes, name)
     put("claude"), put("codex")
     accounts.Provider.add_program = lambda self, log=None: (time.sleep(10 * SPEED), put(self.program), setattr(self, "_status", None))
     if os.environ.get("DEMO_OPEN"):       # lets one test page show many of ours in frames, without the key

@@ -1,13 +1,12 @@
 """Runs in the background for the browser app. Each is a process of its own, so closing the page or the app doesn't stop it.
 
 job.json in the project folder says what should be happening: {"want": "questions", "train" or null, "problem": what went wrong}"""
-import fcntl
 import os
-import signal
 import subprocess
 import sys
 import time
 
+from . import engine, system
 from .engine import EngineError
 from .run import Run, projects_dir
 from .store import home, read_json, write_json
@@ -25,19 +24,16 @@ def running(folder):
 def locked(folder, name=".lock"):
     try:
         with open(folder / name) as f:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return not system.lock(f)
     except FileNotFoundError:
         return False
-    except OSError:
-        return True
-    return False
 
 
 def begin(folder, what):
     write_json(folder / "job.json", {"want": what, "problem": None, "started": what == "train"})
     with open(folder / "job.log", "a", encoding="utf-8") as log:
         _children[folder.name] = subprocess.Popen([sys.executable, "-m", "local_decider", "work", folder.name, what], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                                  start_new_session=True, cwd=home(), env={**os.environ, "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
+                                                  cwd=home(), **system.alone(), env={**os.environ, **system.utf8(), "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
 
 
 def stop(folder, wait=90):
@@ -45,10 +41,7 @@ def stop(folder, wait=90):
     job = read_json(folder / "job.json", {})
     write_json(folder / "job.json", {**job, "want": None})
     if job.get("pid") and running(folder):
-        try:
-            os.killpg(job["pid"], signal.SIGINT)
-        except (ProcessLookupError, PermissionError):
-            pass
+        system.interrupt(job["pid"])
     until = time.time() + wait
     while running(folder) and time.time() < until:
         time.sleep(.2)
@@ -67,11 +60,14 @@ def work(name, what):
     """The background process itself."""
     folder = projects_dir() / name
     job = {"want": what, "problem": None, "started": what == "train", "pid": os.getpid()}
+    if read_json(folder / "job.json", job).get("want") is None:     # paused before it had even begun
+        return
     write_json(folder / "job.json", job)
-    turn = open(home() / "training.lock", "w")
+    over, turn = [], open(home() / "training.lock", "w")
+    system.stop_when(lambda: not over and read_json(folder / "job.json", {}).get("want") is None, lambda: engine.BUSY)
     try:
         if what == "train":     # one at a time: two would fight over the same memory
-            fcntl.flock(turn, fcntl.LOCK_EX)
+            system.lock(turn, wait=True)
         while True:     # the one that thought of the questions may still be cleaning up
             try:
                 run = Run(folder)
@@ -88,6 +84,7 @@ def work(name, what):
                 run.p.state["answers"] = [d for d in drafts if d]
                 run.p.save()
             run.go()
+        over.append(1)
         write_json(folder / "job.json", {**job, "want": None})
     except KeyboardInterrupt:
         pass        # paused: job.json already says that nothing is wanted

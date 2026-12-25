@@ -2,7 +2,6 @@
 import http.client
 import json
 import os
-import signal
 import socket
 import subprocess
 import sys
@@ -12,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from local_decider import engine, machine, remote, timing
+from local_decider import engine, jobs, machine, remote, system, timing
 
 ROOT = Path(__file__).parent.parent
 
@@ -42,10 +41,9 @@ class App(unittest.TestCase):
         self.app.kill()
         self.app.wait()
         for job in self.home.glob("projects/*/job.json"):
-            try:
-                os.killpg(json.loads(job.read_text())["pid"], signal.SIGKILL)
-            except (KeyError, OSError):
-                pass
+            pid = json.loads(job.read_text()).get("pid")
+            if pid:
+                system.end(pid)
         time.sleep(.2)
 
     def raw(self, method, path, body=None, **headers):
@@ -94,7 +92,8 @@ class App(unittest.TestCase):
         for headers in ({"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
             self.assertEqual(self.raw("POST", "/api/settings", "{}", **{"Cookie": cookie, "Content_Type": "application/json", **headers})[0], 403)
         self.assertEqual(self.raw("POST", "/api/settings", "{}", Content_Type="application/json")[0], 403)
-        self.assertEqual((self.home / "web-key").stat().st_mode & 0o77, 0)
+        if not system.WINDOWS:      # there the folder already belongs to this person alone
+            self.assertEqual((self.home / "web-key").stat().st_mode & 0o77, 0)
 
     def test_from_sentence_to_answer(self):
         name = self.begin()
@@ -133,12 +132,13 @@ class App(unittest.TestCase):
         self.until(name, lambda p: p["running"] and any(s["state"] == "done" for s in p["steps"]))
         self.app.kill()     # the app is closed: the training goes on without it
         self.app.wait()
-        os.kill(job()["pid"], 0)
+        time.sleep(.5)
+        self.assertTrue(jobs.locked(self.home / "projects" / name))
         self.start(".05")
         self.assertTrue(self.ask("project/" + name)["running"])
         self.app.kill()     # a power cut ends both, without a word
         self.app.wait()
-        os.killpg(job()["pid"], signal.SIGKILL)
+        system.end(job()["pid"])
         time.sleep(.3)
         self.start()
         self.assertTrue(self.ask("project/" + name)["running"])       # it carries on by itself
@@ -159,6 +159,23 @@ class App(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
+    def test_looks_at_this_computer(self):
+        found = machine.look(tempfile.gettempdir())
+        print(found)
+        self.assertTrue(found["memory"] > 1 and 0 < found["memory_free"] <= found["memory"] and found["cores"] and found["cpu"] and found["disk_free"] > 0, found)
+
+    def test_ssh_gets_the_password_from_the_helper(self):
+        """Without a server: ssh-keygen asks for the password of a key in the same way that ssh asks for a login."""
+        word = "it's 100% \"odd\" & <ä> ^!$x"
+        with tempfile.TemporaryDirectory() as tmp:
+            made = ["ssh-keygen", "-q", "-t", "ed25519", "-N", "abc12", "-f", str(Path(tmp, "k"))]
+            subprocess.run(made, check=True, stdin=subprocess.DEVNULL)
+            for given, good in (("abc12", True), ("wrong", False)):
+                done = subprocess.run(["ssh-keygen", "-y", "-f", str(Path(tmp, "k"))], env={**os.environ, **remote.asker(tmp, given)}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **system.alone())
+                self.assertEqual(done.returncode == 0, good, done.stderr)
+            helper = remote.asker(tmp, word)
+            self.assertEqual(subprocess.run([helper["SSH_ASKPASS"], "Password: "], env={**os.environ, **helper}, capture_output=True).stdout.decode().rstrip("\n"), word)
+
     def test_addresses(self):
         for good, meant in (("sam@gaming-pc", ("sam@gaming-pc", None)), ("10.0.0.2:2222", ("10.0.0.2", "2222")), ("sam@[fe80::1]:22", ("sam@fe80::1", "22"))):
             self.assertEqual(remote.address(good), meant)
@@ -167,10 +184,10 @@ class Parts(unittest.TestCase):
                 remote.address(bad)
 
     def test_says_plainly_what_a_computer_can_do(self):
-        pc = {"name": "pc", "system": "Linux", "cards": [], "other_card": "", "memory": 16, "memory_free": 9, "cpu": "X", "cores": 8, "disk_free": 100, "engine": False}
+        pc = {"name": "pc", "system": "Linux", "chip": "x86_64", "cards": [], "other_card": "", "memory": 16, "memory_free": 9, "cpu": "X", "cores": 8, "disk_free": 100, "engine": False}
         card = lambda gb: [{"name": "RTX", "total": gb, "free": gb}]
         for change, level, size in (({}, "slow", "base"), ({"cards": card(12)}, "good", "large"), ({"cards": card(4)}, "good", "base"), ({"cards": card(2)}, "slow", "base"), ({"disk_free": 3}, "no", "base"),
-                                    ({"memory": 2}, "no", "base"), ({"system": "Windows"}, "no", "base"), ({"other_card": "AMD"}, "slow", "base")):
+                                    ({"memory": 2}, "no", "base"), ({"system": "Darwin"}, "no", "base"), ({"system": "Darwin", "chip": "arm64"}, "slow", "base"), ({"other_card": "AMD"}, "slow", "base")):
             got = machine.judge({**pc, **change})
             self.assertEqual((got["level"], got["size"]), (level, size), change)
         self.assertEqual(machine.judge({**pc, "cards": card(12)}, {"gpu_gb": 4})["size"], "base")

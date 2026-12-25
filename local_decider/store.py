@@ -1,15 +1,20 @@
 """A project folder that survives being stopped at any moment."""
-import fcntl
 import json
 import os
 import re
 import time
 from pathlib import Path
 
+from . import system
+
 
 def home():
     base = os.environ.get("LOCAL_DECIDER_HOME")
-    return Path(base).expanduser() if base else Path.home() / ".local" / "share" / "local-decider"
+    if base:
+        return Path(base).expanduser()
+    if system.WINDOWS and os.environ.get("LOCALAPPDATA"):
+        return Path(os.environ["LOCALAPPDATA"], "local-decider")
+    return Path.home() / ".local" / "share" / "local-decider"
 
 
 def write_json(path, value):
@@ -17,12 +22,12 @@ def write_json(path, value):
     path = Path(path)
     side = path.with_name(path.name + ".part")
     side.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
-    os.replace(side, path)
+    system.patiently(lambda: os.replace(side, path))
 
 
 def read_json(path, default=None):
     path = Path(path)
-    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else default
+    return json.loads(system.patiently(lambda: path.read_text(encoding="utf-8"))) if path.exists() else default
 
 
 def append_line(path, value):
@@ -57,7 +62,7 @@ def write_jsonl(path, rows):
     path = Path(path)
     side = path.with_name(path.name + ".part")
     side.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    os.replace(side, path)
+    system.patiently(lambda: os.replace(side, path))
 
 
 def slug(text, limit=40):
@@ -117,11 +122,9 @@ class Project:
     def lock(self):
         """Refuse to run the same project twice at once. The lock goes away with the process."""
         self._lock = open(self.dir / ".lock", "w")
-        try:
-            fcntl.flock(self._lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        if not system.lock(self._lock):
             self._lock.close()
-            raise SystemExit(f"{self.dir.name} is already running.") from None
+            raise SystemExit(f"{self.dir.name} is already running.")
 
     def unlock(self):
         self._lock.close()

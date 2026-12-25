@@ -4,6 +4,7 @@ import json
 import multiprocessing
 import os
 import random
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,12 @@ def run_once(folder, die_after=None, **kw):
     r.p.state["overrides"] = SMALL
     r.p.save()
     return r.go()
+
+
+def dies(folder, kind):
+    """A run that ends like a power cut on its 7th question to the teacher. In a process of its own, so it stands in for the search again."""
+    find.sources, store.Project.log = lambda *a: [], lambda *a: None
+    run_once(folder, 6, question=kind)
 
 
 class RunTest(unittest.TestCase):
@@ -102,9 +109,9 @@ class RunTest(unittest.TestCase):
     def kill_and_resume(self, kind):
         whole, broken = start("sort", name="whole-" + kind), start("sort", name="broken-" + kind)
         want = run_once(whole, question=kind)
-        fork, restarts = multiprocessing.get_context("fork"), 0
+        own, restarts = multiprocessing.get_context("spawn" if sys.platform == "win32" else "fork"), 0
         while not (broken / "scorecard.json").exists():
-            child = fork.Process(target=run_once, args=(broken, 6), kwargs={"question": kind})    # dies on its 7th question to the teacher
+            child = own.Process(target=dies, args=(broken, kind))
             child.start()
             child.join()
             restarts += 1

@@ -9,19 +9,20 @@ import shlex
 import shutil
 import socket
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
 import time
 from pathlib import Path
 
-from . import engine, machine
+from . import engine, machine, system
 from .engine import PACKAGES, SIZES, EngineError, OutOfMemory
 from .store import home
 
 HOME = ".cache/local-decider"       # inside the other computer's home folder
 PATIENCE = 3600                     # seconds without contact before giving up
-LOOK = 3                            # seconds between two looks at the log
+LOOK = 10 if system.WINDOWS else 3   # seconds between two looks at the log. ssh on Windows can't share one connection, so each look is a new one
 
 
 def address(text):
@@ -43,6 +44,18 @@ def key():
     return path
 
 
+def asker(folder, password):
+    """ssh takes a password only from a person or from a helper program like this one. These are the settings that make ssh use it."""
+    if system.WINDOWS:      # a batch file can't print every character safely, so it lets Python do it
+        ask = Path(folder, "ask.cmd")
+        ask.write_text(f'@"{sys.executable}" -I -c "import os,sys; sys.stdout.buffer.write((os.environ[\'LOCAL_DECIDER_PASSWORD\'] + chr(10)).encode())"\r\n', encoding="utf-8", newline="")
+    else:
+        ask = Path(folder, "ask")
+        ask.write_text("#!/bin/sh\nprintf '%s\\n' \"$LOCAL_DECIDER_PASSWORD\"\n")
+        ask.chmod(0o700)
+    return {"SSH_ASKPASS": str(ask), "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": os.environ.get("DISPLAY") or ":0", "LOCAL_DECIDER_PASSWORD": password}
+
+
 class Lost(EngineError):
     """No contact with the other computer."""
 
@@ -58,7 +71,7 @@ class Remote:
         self.host, self.port = address(host)
         self.work, self._sockets, self._tunnel, self._python = f"{HOME}/work/{project}", tempfile.mkdtemp(prefix="ld-"), None, None
         self.common = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "StrictHostKeyChecking=accept-new",
-                       "-o", "ControlMaster=auto", "-o", f"ControlPath={self._sockets}/%C", "-o", "ControlPersist=60", *(["-p", self.port] if self.port else [])]
+                       *([] if system.WINDOWS else ["-o", "ControlMaster=auto", "-o", f"ControlPath={self._sockets}/%C", "-o", "ControlPersist=60"]), *(["-p", self.port] if self.port else [])]
         if (home() / "login-key").exists():
             self.common += ["-i", str(home() / "login-key")]
 
@@ -70,15 +83,11 @@ class Remote:
         if not password or "\n" in password or "\0" in password:
             raise NeedsPassword("Type the password you use to log in to that computer.")
         line = "restrict,port-forwarding " + key().with_name("login-key.pub").read_text().strip()
-        ask = Path(self._sockets, "ask")        # ssh takes a password only from a person or from a helper program like this one
-        ask.write_text("#!/bin/sh\nprintf '%s\\n' \"$LOCAL_DECIDER_PASSWORD\"\n")
-        ask.chmod(0o700)
         command = f"umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && (grep -qF {shlex.quote(line.split()[2])} ~/.ssh/authorized_keys || printf '\\n%s\\n' {shlex.quote(line)} >> ~/.ssh/authorized_keys)"
         try:
             done = subprocess.run(["ssh", "-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no", "-o", "NumberOfPasswordPrompts=1", "-o", "ConnectTimeout=10",
-                                   "-o", "StrictHostKeyChecking=accept-new", "-o", "ControlPath=none", *(["-p", self.port] if self.port else []), self.host, command],
-                                  env={**os.environ, "SSH_ASKPASS": str(ask), "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": os.environ.get("DISPLAY") or ":0", "LOCAL_DECIDER_PASSWORD": password},
-                                  stdin=subprocess.DEVNULL, capture_output=True, timeout=60, start_new_session=True)
+                                   "-o", "StrictHostKeyChecking=accept-new", *([] if system.WINDOWS else ["-o", "ControlPath=none"]), *(["-p", self.port] if self.port else []), self.host, command],
+                                  env={**os.environ, **asker(self._sockets, password)}, stdin=subprocess.DEVNULL, capture_output=True, timeout=60, **system.alone())
         except subprocess.TimeoutExpired:
             raise Lost(f"{self.host} didn't answer in time") from None
         except OSError:
@@ -111,7 +120,7 @@ class Remote:
     def sh(self, command, feed=None, timeout=60):
         """What a command there prints. The command must already be safe for a shell."""
         try:
-            done = subprocess.run(["ssh", *self.common, self.host, command], input=feed if feed is not None else b"", capture_output=True, timeout=timeout)
+            done = subprocess.run(["ssh", *self.common, self.host, "exec /bin/sh -c " + shlex.quote(command)], input=feed if feed is not None else b"", capture_output=True, timeout=timeout)
         except subprocess.TimeoutExpired:
             raise Lost(f"{self.host} didn't answer in time") from None
         except OSError:
@@ -148,13 +157,19 @@ class Remote:
     def look(self):
         """The same facts as for this computer."""
         program = Path(machine.__file__).read_bytes()
-        out = self.sh(f"cat > /tmp/local-decider-look.$$ && python3 -I /tmp/local-decider-look.$$ ~/{HOME}; code=$?; rm -f /tmp/local-decider-look.$$; exit $code", program, 90)
+        try:
+            out = self.sh(f"cat > /tmp/local-decider-look.$$ && python3 -I /tmp/local-decider-look.$$ ~/{HOME}; code=$?; rm -f /tmp/local-decider-look.$$; exit $code", program, 90)
+        except EngineError as error:
+            if "is not recognized" in str(error) or "ParserError" in str(error):
+                raise EngineError(f"{self.host} runs Windows. Only a computer with Linux or macOS can do the training for another one. You can start this app on {self.host} itself instead.") from None
+            raise
         return json.loads(out.strip().splitlines()[-1])
 
     def hang_up(self):
         if self._tunnel:
             self._tunnel.set()
-        subprocess.run(["ssh", *self.common, "-O", "exit", self.host], capture_output=True)
+        if not system.WINDOWS:
+            subprocess.run(["ssh", *self.common, "-O", "exit", self.host], capture_output=True)
         shutil.rmtree(self._sockets, ignore_errors=True)
 
     def tunnel(self, port=11434):
@@ -166,12 +181,14 @@ class Remote:
 
         def hold():
             while not stop.is_set():
-                process = subprocess.Popen(["ssh", *self.common, "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ExitOnForwardFailure=yes", "-N", "-L", f"127.0.0.1:{here}:127.0.0.1:{port}", self.host],
-                                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=engine._die_with_parent)
+                # "cat" ends when its input closes, so the tunnel never outlives this program
+                process = subprocess.Popen(["ssh", *self.common, *([] if system.WINDOWS else ["-o", "ControlMaster=no", "-o", "ControlPath=none"]), "-o", "ExitOnForwardFailure=yes", "-L", f"127.0.0.1:{here}:127.0.0.1:{port}", self.host, "cat"],
+                                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 while process.poll() is None and not stop.wait(1):
                     pass
                 if process.poll() is None:
                     process.terminate()
+                process.stdin.close()
                 stop.wait(3)
         threading.Thread(target=hold, daemon=True).start()
         for _ in range(100):
@@ -196,7 +213,7 @@ class Remote:
         gpu = bool(self.gpus())
         log(f"installing the training program on {self.host} (once; {'about 7 GB' if gpu else 'about 1 GB'})")
         folder = self.python.replace("/bin/python", "")
-        plain = "" if gpu else " --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match"
+        plain = "" if gpu else " $(test $(uname) = Linux && echo --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match)"
         # uv goes into our own folder there, so nothing else on that computer changes
         self.sh(f"""set -e; mkdir -p ~/{HOME}; export UV_CACHE_DIR=~/{HOME}/uv-cache UV_PYTHON_INSTALL_DIR=~/{HOME}/python
 if command -v uv >/dev/null; then uv=uv; else uv=~/{HOME}/uv/uv; test -x $uv || curl -LsSf https://astral.sh/uv/install.sh | env UV_INSTALL_DIR=$HOME/{HOME}/uv UV_NO_MODIFY_PATH=1 INSTALLER_NO_MODIFY_PATH=1 sh >/dev/null 2>&1; fi
@@ -249,12 +266,13 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
     def job(self, words, gpu, logfile, on_line=lambda line: None, then=""):
         """Start the worker there and follow its log until it ends. If the same job is already running there, only follow it."""
         env = " ".join([f"CUDA_VISIBLE_DEVICES={'' if gpu is None else gpu}", "CUDA_DEVICE_ORDER=PCI_BUS_ID", "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True", "TOKENIZERS_PARALLELISM=false", "PYTHONUNBUFFERED=1", f"HF_HOME=$HOME/{HOME}/models",
-                        *([f"OMP_NUM_THREADS={engine.LIMITS['cores'] or '$(( ($(nproc) + 1) / 2 > 8 ? 8 : ($(nproc) + 1) / 2 ))'}"] if gpu is None else [])])
+                        *([f"OMP_NUM_THREADS={engine.LIMITS['cores'] or '$(n=$(( ($(getconf _NPROCESSORS_ONLN) + 1) / 2 )); echo $(( n > 8 ? 8 : n )))'}"] if gpu is None else [])])
         script = f"cd ~/{self.work} || exit 1\necho $$ > pid\n{env} {self.python} engine_worker.py {words} > log 2>&1 & child=$!\ntrap 'kill -TERM $child' TERM\nwait $child; code=$?\nwhile kill -0 $child 2>/dev/null; do wait $child; code=$?; done\n" + (f"if [ $code = 0 ]; then {then}; code=$?; fi\n" if then else "") + "echo $code > code\n"
         same = self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill -0 $(cat pid 2>/dev/null) 2>/dev/null && cmp -s - job.sh && echo yes || true", script.encode())).strip() == "yes"
         if not same:
-            self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill $(cat pid 2>/dev/null) 2>/dev/null && sleep 5; rm -f code log pid; cat > job.sh; (setsid nohup sh job.sh > job.out 2>&1 < /dev/null &)", script.encode()))
+            self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill $(cat pid 2>/dev/null) 2>/dev/null && sleep 5; rm -f code log pid; cat > job.sh; ($(command -v setsid) nohup sh job.sh > job.out 2>&1 < /dev/null &)", script.encode()))
         seen, tail = 0, []
+        engine.BUSY.append(self)
         try:
             with open(logfile, "a", encoding="utf-8") as kept:
                 while True:
@@ -277,6 +295,8 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
             except EngineError:
                 pass
             raise
+        finally:
+            engine.BUSY.remove(self)
         if state == "0":
             return
         text = "\n".join(tail)
@@ -315,7 +335,7 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
                 raise Lost(f"The copy from {self.host} was cut off.")
         self.patiently(fetch)
         shutil.rmtree(folder, ignore_errors=True)
-        side.rename(folder)
+        system.patiently(lambda: side.rename(folder))
 
     def tidy(self):
         """Remove this project's files over there. The installed training program stays for the next time."""

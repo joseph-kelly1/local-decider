@@ -3,7 +3,7 @@
 which one it is. A file called "in" next to it means signed in; "limit" means that the plan is used up."""
 import json, os, sys
 from pathlib import Path
-name, args, here = Path(sys.argv[0]).name, sys.argv[1:], Path(sys.argv[0]).parent
+name, args, here = Path(sys.argv[0]).stem, sys.argv[1:], Path(sys.argv[0]).parent
 signed_in, limit = here / f"{name}.in", here / f"{name}.limit"
 
 
@@ -28,7 +28,7 @@ if name == "claude":
     if args[:2] == ["auth", "status"]: say(json.dumps({"loggedIn": signed_in.exists(), "subscriptionType": "max" if signed_in.exists() else None})); sys.exit(not signed_in.exists())
     if args[:2] == ["auth", "logout"]: signed_in.unlink(); sys.exit()
     if args[:2] == ["auth", "login"]:
-        os.system(f"\"$BROWSER\" 'https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback'")
+        if "BROWSER" in os.environ: os.system(f"\"$BROWSER\" 'https://claude.com/cai/oauth/authorize?code=true&redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback'")
         say("If the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?abc")
         if (here / "approve").exists() or sys.stdin.readline().strip() == "good": signed_in.touch(); sys.exit()
         sys.exit(1)
