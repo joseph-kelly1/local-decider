@@ -4,6 +4,27 @@ Newest first.
 
 ## 2026-12-25
 
+- **The app opens in the browser.** `local-decider` shows one step per page: the computer, the teacher, the sentence, the questions, the training and the result. It is built and checked with stand-ins and with one real training; a complete run with a real teacher through these pages is still to come.
+  - Training carries on when the page or the app is closed, and continues after a restart. It can be paused.
+  - The person can limit how much graphics memory, memory and processor it may use.
+  - It can train on another computer over SSH, with a password or a key. Checked against a container; not yet with a graphics card or a real second machine.
+- **It runs on macOS and Windows too.** Checked on GitHub's machines: every ordinary test, a small real training that is paused, continued and survives the app being killed, and the pages in Safari's, Firefox's and Chrome's engines.
+  - **A Mac trains on its processor.** Its own graphics gave wrong scores with this model and then hung, so they aren't used.
+  - Macs with an Intel chip can't train at all, because PyTorch dropped them. They can use another computer.
+  - Not tested: an NVIDIA card on Windows, and any of this on a real laptop.
+  - These checks found real faults. The worst: training from the browser failed whenever the app's Python was another version than the engine's.
+- **Claude, ChatGPT and Google accounts can be the teacher,** through each provider's own program. The app never sees a password or login. A strong model can lead while a cheaper one writes. The programs install and reach their sign-in pages on all three systems. **Nobody has signed in with a real account yet.**
+- **The app looks for real examples in public datasets by itself.** It keeps only open licences, lists its sources, removes personal details, and lets the teacher label what it finds. Checked on people's labels, one run each:
+
+  | | Everything written by Gemma | With real examples found online |
+  |---|---|---|
+  | Complaints, 9 topics | 64.8% | **68.9%** |
+  | YouTube comments: spam or not | 93.3% | 94.3% |
+
+  - In both, the examples found include other parts of the collection that the exam comes from, never the exam's own texts. That is as good as a search can get.
+  - With an earlier version of the search and that collection kept out, results were a little worse than without any search: 90.2% on comments. This is being measured again.
+  - **The app's own score is still too high on complaints:** 91%. It measures agreement with Gemma, and Gemma itself is right on only 76% of them.
+
 - **DeBERTa replaced Kev as the engine.** Checked on four new sets labelled by people ([details](experiments/deberta/README.md)):
 
   | | Kev | DeBERTa |
