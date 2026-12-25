@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from . import engine, system
 from .engine import EngineError
@@ -33,7 +34,7 @@ def begin(folder, what):
     write_json(folder / "job.json", {"want": what, "problem": None, "started": what == "train"})
     with open(folder / "job.log", "a", encoding="utf-8") as log:
         _children[folder.name] = subprocess.Popen([sys.executable, "-m", "local_decider", "work", folder.name, what], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                                  cwd=home(), **system.alone(), env={**os.environ, **system.utf8(), "PYTHONPATH": os.pathsep.join(p for p in sys.path if p)})
+                                                  cwd=home(), **system.alone(), env={**os.environ, **system.utf8(), "PYTHONPATH": os.pathsep.join(filter(None, [str(Path(__file__).parents[1]), os.environ.get("PYTHONPATH")]))})
 
 
 def stop(folder, wait=90):

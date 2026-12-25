@@ -208,6 +208,8 @@ class Parts(unittest.TestCase):
             s = engine.settings("d", "o", None, 0, "base", 8, 1)
             self.assertEqual((s["cap_gb"], s["redo"], s["room"]), (0, True, 1024))
             self.assertEqual(engine._environment(None)["OMP_NUM_THREADS"], "2")
+            with mock.patch.dict(os.environ, {"PYTHONPATH": "/another/python"}):
+                self.assertNotIn("PYTHONPATH", engine._environment(None))
         self.assertNotIn("redo", engine.settings("d", "o", 0, 16, "large", 8, 1))
 
     def test_time_left_follows_the_measured_speed(self):

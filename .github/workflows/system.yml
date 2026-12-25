@@ -1,9 +1,9 @@
-name: engine and sign-in programs
+name: engine, sign-in programs and a whole run
 on:
   workflow_dispatch:
   push:
     branches-ignore: ["try-*"]
-    paths: [local_decider/engine.py, local_decider/engine_worker.py, local_decider/accounts.py, local_decider/system.py, tests/system_check.py, .github/workflows/system.yml]
+    paths: [local_decider/engine.py, local_decider/engine_worker.py, local_decider/accounts.py, local_decider/system.py, local_decider/jobs.py, local_decider/web.py, tests/system_check.py, tests/whole_check.py, .github/workflows/system.yml]
 permissions:
   contents: read
 jobs:
@@ -12,7 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        what: [engine, programs]
+        what: [engine, programs, whole]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -22,3 +22,10 @@ jobs:
           python-version: "3.12"
       - run: pip install uv
       - run: python tests/system_check.py ${{ matrix.what }}
+        if: matrix.what != 'whole'
+      # like a stranger: installed with the command from the README, with a Python of its own choosing
+      - run: uv tool install --python 3.13 .
+        if: matrix.what == 'whole'
+      - run: python tests/whole_check.py ${{ matrix.os == 'windows-latest' && '"$USERPROFILE/.local/bin/local-decider.exe"' || '~/.local/bin/local-decider' }}
+        if: matrix.what == 'whole'
+        shell: bash

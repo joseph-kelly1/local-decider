@@ -133,7 +133,8 @@ def free_gpu(teacher, log, size, wait=1800, cards=None):
 # --- running it ------------------------------------------------------------------------------------------------------------
 
 def _environment(gpu):
-    env = {**os.environ, **system.utf8(), "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+    # another Python's settings would mix two Pythons up
+    env = {**{k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}, **system.utf8(), "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
            **({"PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"} if sys.platform == "linux" else {}), "CUDA_VISIBLE_DEVICES": "" if gpu is None else str(gpu)}
     if gpu is None:
         env.setdefault("OMP_NUM_THREADS", str(LIMITS["cores"] or usual_cores(os.cpu_count() or 2)))
