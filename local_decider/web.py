@@ -17,6 +17,7 @@ import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import accounts, engine, jobs, machine, pick, remote, system, timing, use
@@ -538,6 +539,10 @@ def already_open(port):
 
 class Listener(ThreadingHTTPServer):
     allow_reuse_address = not system.WINDOWS        # there it would let two apps listen at the same address
+
+    def server_bind(self):      # the usual one also looks up this computer's full name, which can take half a minute on a Mac
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def server(address="127.0.0.1", port=0):
