@@ -4,6 +4,20 @@ Newest first.
 
 ## 2026-12-25
 
+- **DeBERTa replaced Kev as the engine.** Checked on four new sets labelled by people ([details](experiments/deberta/README.md)):
+
+  | | Kev | DeBERTa |
+  |---|---|---|
+  | Questions about stories, options change | 56.5% | **63.7%** |
+  | Spam in YouTube comments | 91.2% | **93.0%** |
+  | Complaints, 9 topics | **68.0%** | 65.9% |
+  | How polite (agreement with people, 1 is perfect) | 0.27 | 0.28 |
+
+  - **It is about 2 points worse on complaints.** We switched because it is better or level everywhere else.
+  - **The app's own score can be far too high.** It said 83% on complaints and people's labels say 65%, with either engine. Gemma's exam is easier than real life.
+  - It trains with 6 GB of graphics memory. Without a graphics card a smaller version trains in about 17 minutes for a yes/no question on 8 server cores.
+  - **Fixed: `local-decider decide` crashed on every call** in the version from 2026-12-24. No test covered it; one does now.
+  - Texts over about 750 words get an error. Projects made before today have to be made again.
 - **The app now asks a few important questions before it starts.** For example: "If I say 'Play some jazz', is that music or smart home?" Each has suggested answers, all come at the start, and working them out takes about 6 seconds. After that the run needs nobody.
   - **The answers change what is learned.** Gemma called an advert and a bare link spam. Told that they weren't, it changed all its votes on both.
   - Not measured yet: how much this improves a finished model.

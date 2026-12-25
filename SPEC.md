@@ -69,28 +69,29 @@ This is a firm requirement: the finished model has no way to generate text.
 
 ```text
 Normal language model:  input -> language layers -> text output layer -> next word
-Decision model:         input + options -> language layers -> decision layer -> probability per option
+Decision model:         input + ONE option -> language layers -> decision layer -> one number: how well they fit
+                        repeated for every option, then the numbers are compared
 ```
 
-1. Start from a small open language model. Its language layers are kept because they do the reading and understanding.
-2. Remove the text output layer, the part that picks the next word.
-3. Add a small decision layer. It compares the model's reading of the question with its reading of each option and gives each a score.
-4. Turn the scores into probabilities that add up to 100% for each question.
-5. Train the decision layer together with a small adapter on the language layers.
+1. Start from [DeBERTa v3 zero-shot](https://huggingface.co/MoritzLaurer/deberta-v3-large-zeroshot-v2.0-c) (MIT licence), a small reading model that was never able to write. The version used was trained only on data that allows commercial use.
+2. Its decision layer says how well a text and one option fit together. Every option is checked separately.
+3. Turn the numbers into probabilities that add up to 100% for each question.
+4. Train the whole model, except its word list, on the task's examples.
 
 What this guarantees:
 - **Options are required.** A request without options, or a saved task that supplies them, is an error.
 - **It can't invent an answer.** The result is always one of the supplied options. It can still pick the wrong one.
-- **One pass, no word-by-word writing.** This keeps it fast.
-- **Options can change per request,** because the model reads them as input instead of having them fixed in the decision layer.
+- **The order of the options can't matter,** because the model never sees them together.
+- **No word-by-word writing.** Time grows with the number of options.
+- **Options can change per request,** because the model reads them as input.
 
-Kev already works this way: it loads the model without its text output layer and adds a "pointer head" ([code](https://github.com/jaredpalmer/kev/blob/main/kev/model.py)). Designs that keep the text layer and read the scores for "A", "B" or "C" don't meet this requirement and are ruled out.
+Two sizes: **large** (435M) is the default; **base** (184M) is for computers without a suitable graphics card. English only.
 
-Removing the layer doesn't shrink the Qwen3.5 models. Their text output layer shares its weights with the input layer, which is still needed for reading.
+Until 2026-12-25 the engine was Kev. [Why it was replaced](experiments/deberta/README.md).
 
 ## Decision types
 
-Text input only, with one to three questions per task: **yes/no**, **pick one**, or **score** on an ordered scale. The teacher picks the types from the sentence. Input that is too long gets a clear error and is never silently cut. Options can also come with each input, such as "which of these replies fits best?"; those tasks have one question and are experimental ([results](experiments/m2/README.md)).
+Text input only, with one to three questions per task: **yes/no**, **pick one**, or **score** on an ordered scale. The teacher picks the types from the sentence. Text over about 750 words gets a clear error and is never silently cut. Options can also come with each input, such as "which of these replies fits best?"; those tasks have one question and are experimental ([results](experiments/m2/README.md)).
 
 ## Connecting a teacher
 
@@ -309,7 +310,7 @@ App server ---- SQLite + project folders
    |                 Hugging Face, Ollama, API keys
    |---- Job runner: resumable steps, one job per GPU
    '---- Engine interface: score, train, calibrate, serve
-              '---- Kev engine (separate managed environment)
+              '---- DeBERTa engine (separate managed environment)
 ```
 
 | Part | Choice | Why |
@@ -318,21 +319,20 @@ App server ---- SQLite + project folders
 | UI | React, shipped prebuilt | Users don't need Node |
 | Storage | SQLite and plain folders | Nothing to set up; easy to back up |
 | Install | `uvx local-decider` | One command; `uv` also supplies Python |
-| Engine | [Kev](https://github.com/jaredpalmer/kev) at a pinned commit | Apache-2.0; includes training, calibration and local serving |
+| Engine | Our own small trainer on PyTorch and transformers, pinned versions | Nothing else to install; trains in little memory and carries on after being stopped |
 
-**Why the engine gets its own environment:** Kev isn't on PyPI, and `pip install kev` installs an unrelated package. The correct PyTorch build also depends on the GPU. On first run, the app detects the hardware and installs the pinned engine and matching PyTorch build. This also keeps the engine replaceable.
+**Why the engine gets its own environment:** PyTorch is several GB and the right build depends on the hardware. On first use the app installs it separately: about 7 GB with an NVIDIA card, about 1 GB without. This also keeps the engine replaceable.
 
 ## Hardware
 
 | Hardware | v1 plan | Status |
 |---|---|---|
-| NVIDIA, 4–8 GB | Kev-0.8B | Training used about 4.1 GB in M0 with short inputs, so 6 GB or more is safer |
-| NVIDIA, 16 GB | Kev-0.8B; 4B experimental | Kev's 4B recipe peaked at 24.6 GB on an H100, so it needs memory savings to fit |
-| NVIDIA, 24 GB or more | Kev-4B | To be tested |
-| Older NVIDIA without bf16 (such as V100) | Kev-0.8B; 4B only if fp16 works | 0.8B works in fp32 (M0); 4B not tested |
-| Apple Silicon | Runs in v1.0; training in v1.1 | Kev supports it; not tested by us |
+| NVIDIA, 6 GB or more | Large model | Trained within 4 GB in tests; the app asks for 6. Under 10 GB it is slower. Only tested on a 16 GB card with its memory capped |
+| NVIDIA, 3 to 6 GB | Base model | Trained within 2 GB in tests, same caveat |
+| Older NVIDIA without bf16 (such as V100) | Both | Works |
+| No graphics card | Base model, trained on the processor | Works on 8 server cores ([time](experiments/deberta/README.md#what-it-needs)); not yet tried on a laptop |
+| Apple Silicon | Runs in v1.0; training in v1.1 | Not tested by us |
 | Windows | Through WSL, after Linux and Mac | To be tested |
-| No GPU, 16 GB RAM | Runs 0.8B; training not offered | 5.6 GB of memory and 1–3 s per decision on 4 older server cores with 30 options; not yet tried on a laptop |
 
 ## Not in v1
 
@@ -357,7 +357,7 @@ Images or audio, web browsing or game control, reinforcement learning, multi-GPU
 - Train on 300, 1,000 and 3,000 examples to see how much data is worth creating.
 - Record peak memory, time, accuracy, calibration and decision speed.
 
-**Use Kev if** 0.8B trains reliably in under 8 GB and improves by more than the margin of error. Otherwise test [JevAny](https://github.com/SimpleJev/JevAny) with its pointer decision layer, or build our own decision layer on a Qwen base. Also confirm that the loaded model has no text output layer.
+**Use Kev if** (the rule at the time) 0.8B trains reliably in under 8 GB and improves by more than the margin of error. Otherwise test [JevAny](https://github.com/SimpleJev/JevAny) with its pointer decision layer, or build our own decision layer on a Qwen base. Also confirm that the loaded model has no text output layer.
 
 ## Main risks
 
@@ -367,7 +367,7 @@ Images or audio, web browsing or game control, reinforcement learning, multi-GPU
 | The teacher misreads the sentence | Plan review, visible assumptions, optional second teacher; measured in M2 |
 | A small local teacher labels badly | Repeated labelling exposes it; the verdict says so and suggests a stronger teacher |
 | A provider changes its sign-in rules | Each connection is separate; Ollama and API keys always work |
-| Kev changes or is abandoned | Pinned version behind a small interface |
+| A dependency changes or disappears | Pinned versions behind a small interface |
 | GPU setup fails on other machines | Managed environment and a built-in diagnostic report |
 
 ## Still open

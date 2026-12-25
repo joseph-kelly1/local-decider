@@ -131,9 +131,11 @@ Return a JSON object with one text for each key: {', '.join(keys)}"""
         texts = [answer[k].strip() for k in keys]
         if any(len(t) < 2 for t in texts):
             raise ValueError("an input is empty")
-        return texts
+        return ["" if len(t) >= fields[k]["maxLength"] - 1 else t for k, t in zip(keys, texts)]      # one that reached its limit was cut off
 
-    return ask_checked(teacher, prompt, {"type": "object", "properties": {k: TEXT for k in keys}, "required": keys}, check, seed, 1.0, log)
+    # Without a limit the teacher sometimes repeats itself until its context is full. A batch that keeps failing is skipped.
+    fields = {k: {**TEXT, "maxLength": 200 + 15 * s["words"]} for k, s in zip(keys, batch_specs)}
+    return ask_checked(teacher, prompt, {"type": "object", "properties": fields, "required": keys}, check, seed, 1.0, log, tries=3, otherwise=[""] * len(keys))
 
 
 # --- labelling ------------------------------------------------------------------------------------------------------
@@ -256,25 +258,15 @@ def shortfall(rows, question, want):
 
 
 def record(task, text, answers=None, shares=None, options=None):
-    """One example in the engine's format. Shares of votes become soft targets when the teacher was split."""
+    """One example in the engine's format (see engine_worker.py). Shares of votes become soft targets when the teacher was split."""
     questions = {}
     for q in (asked(q, options) for q in task["questions"]):
-        entry = {"instructions": q["instructions"]}
-        if q["type"] == "yes_no":
-            meaning = {o["name"]: o["meaning"] for o in q["options"]}
-            entry.update(type="noul", criteria={"true": meaning["yes"], "false": meaning["no"]})
-        elif q["type"] == "scale":
-            entry.update(type="score", criteria=[f"{o['name']}: {o['meaning']}" for o in q["options"]])
-        else:
-            entry.update(type="choice", criteria={o["name"]: o.get("meaning") for o in q["options"]})
-        keys = engine_keys(q)
-        answer = (answers or {}).get(q["id"]) or names(q)[0]
-        entry["label"] = answer == "yes" if q["type"] == "yes_no" else names(q).index(answer) if q["type"] == "scale" else answer
+        entry = {"ask": q["instructions"], "options": {o["name"]: o.get("meaning") for o in q["options"]}, "answer": (answers or {}).get(q["id"])}
         share = (shares or {}).get(q["id"])
         if share and len(share) > 1:
-            entry["target"] = {keys[k]: v for k, v in share.items()}
+            entry["target"] = share
         questions[q["id"]] = entry
-    return {"state": text, "questions": questions}
+    return {"text": text, "questions": questions}
 
 
 def can_be_short(task):
@@ -285,13 +277,4 @@ def can_be_short(task):
 
 def shorten(rec):
     """The same example with option names only."""
-    return {**rec, "questions": {k: {**q, "criteria": dict.fromkeys(q["criteria"])} for k, q in rec["questions"].items()}}
-
-
-def engine_keys(question):
-    """Option name -> the key the engine reports its probability under."""
-    if question["type"] == "yes_no":
-        return {"yes": "true", "no": "false"}
-    if question["type"] == "scale":
-        return {n: str(i) for i, n in enumerate(names(question))}
-    return {n: n for n in names(question)}
+    return {**rec, "questions": {k: {**q, "options": dict.fromkeys(q["options"])} for k, q in rec["questions"].items()}}

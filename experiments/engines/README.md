@@ -1,6 +1,6 @@
 # Is Kev the right engine, and what holds results back?
 
-**Status: tested 2026-12-24. Real examples help most. DeBERTa, checking one option at a time, is the best replacement for Kev we tried.** Nothing in the app has changed yet.
+**Status: tested 2026-12-24. Real examples help most. DeBERTa, checking one option at a time, is the best replacement for Kev we tried.** The switch was made on 2026-12-25, after [tests on new data](../deberta/README.md).
 
 ## Real messages against messages Gemma wrote
 

@@ -1,0 +1,66 @@
+"""Checks on the real engine, without a graphics card. Not part of the ordinary tests: it needs the engine and the small model.
+    local-decider setup; <engine's python> tests/engine_check.py [name of one check]"""
+import json, os, shutil, signal, subprocess, sys, tempfile, time
+from pathlib import Path
+HERE = Path(__file__).parent; sys.path.insert(0, str(HERE.parent)); os.environ["CUDA_VISIBLE_DEVICES"] = ""
+from local_decider import engine_worker as w      # noqa: E402
+A = {"model": "base", "device": "cpu", "epochs": 2, "rate": 3e-5, "seed": 1, "lean": False, "room": 512, "freeze": True, "cap_gb": 0, "most_options": 0, "save_every": 600}
+Q = {"q": {"ask": "What is it about?", "options": {"billing": "money", "delivery": "parcels", "returns": None}, "answer": "billing"}}
+TEXTS = ["I was charged twice.", "Where is my parcel? It should have been here on Monday.", "I want to send these shoes back.", "Refund please"]
+ROWS = [{"text": t, "questions": {"q": {**Q["q"], "answer": a}}} for t, a in zip(TEXTS * 3, ["billing", "delivery", "returns", "billing"] * 3)]
+
+
+def parts_learn_the_same_as_the_whole():
+    import torch
+    grads = []
+    for room in (4096, 40):       # everything together, then only two options at a time
+        m = w.Model("base", "cpu"); t = w.Trainer(m, {**A, "room": room})      # without dropout, so that the two can be compared
+        loss = sum(t.learn(g, 4) for g in t.groups([w.prepared(m, r, None, 0) for r in ROWS[:4]]))
+        grads.append((loss, m.net.classifier.weight.grad.clone(), m.net.deberta.encoder.layer[0].attention.self.query_proj.weight.grad.clone()))
+    assert abs(grads[0][0] - grads[1][0]) < 1e-4, grads
+    for a, b in zip(grads[0][1:], grads[1][1:]): assert torch.allclose(a, b, atol=1e-5, rtol=1e-3), (a - b).abs().max()
+
+
+def stopped_training_ends_the_same():
+    d = Path(tempfile.mkdtemp()); (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in ROWS[:8])); got = []
+    for name, stop in (("whole", False), ("broken", True)):
+        a = json.dumps({**A, "epochs": 3, "data": str(d / "rows.jsonl"), "out": str(d / name), "save_every": 0}); (d / name).mkdir()
+        run = lambda: subprocess.Popen([sys.executable, w.__file__, "train", a], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        p = run()
+        for line in p.stdout:
+            if stop and line.startswith("step 2/"): p.send_signal(signal.SIGKILL)
+        p.wait()
+        if stop:
+            p = run(); out = p.stdout.read(); assert "continuing at step" in out and p.wait() == 0, out
+        got.append(w.Model(str(d / name), "cpu").scores(w.Model("base", "cpu").pairs(ROWS[0])))
+    shutil.rmtree(d)
+    assert all(abs(x - y) < .02 for x, y in zip(*got)), got
+
+
+def long_text_is_an_error_and_no_text_comes_out():
+    m = w.Model("base", "cpu")
+    m.scores(m.pairs({**ROWS[0], "text": "word " * 950}))
+    try: m.pairs({**ROWS[0], "text": "word " * 1100})
+    except w.TooLong as e: print(e)
+    else: raise AssertionError("cut off without a word")
+    assert not [n for n, x in m.net.named_modules() if getattr(x, "out_features", 0) >= m.net.config.vocab_size]
+    assert m.net(**m.tok("hello", return_tensors="pt")).logits.shape == (1, 2)
+
+
+def two_questions_are_both_learned():
+    d = Path(tempfile.mkdtemp()); topics = {"billing": "Money", "delivery": "Parcels"}; words = {"billing": "I was charged twice", "delivery": "My parcel is late"}; moods = {"calm": "thanks for looking into it", "angry": "this is a disgrace"}
+    rows = [{"text": f"{words[t]}, {moods[m]}. {n}", "questions": {"topic": {"ask": "Which team?", "options": {"team A": None, "team B": None}, "answer": "team B" if t == "billing" else "team A"},
+             "mood": {"ask": "How upset, from 1 to 3?", "options": {"1": None, "2": None, "3": None}, "answer": "1" if m == "calm" else "3"}}} for n in range(8) for t in topics for m in moods]
+    (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))      # the team names mean nothing, so only training can teach them
+    a = {**A, "epochs": 6, "data": str(d / "rows.jsonl"), "out": str(d / "model")}
+    subprocess.run([sys.executable, w.__file__, "train", json.dumps(a)], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    m = w.Model(str(d / "model"), "cpu"); right = {"topic": 0, "mood": 0}
+    for r in rows[:4]:
+        scores = iter(m.scores(m.pairs(r)))
+        for q, x in r["questions"].items():
+            s = {o: next(scores) for o in x["options"]}; right[q] += max(s, key=s.get) == x["answer"]
+    shutil.rmtree(d); assert right == {"topic": 4, "mood": 4}, right
+
+
+for check in [globals()[sys.argv[1]]] if sys.argv[1:] else [parts_learn_the_same_as_the_whole, stopped_training_ends_the_same, long_text_is_an_error_and_no_text_comes_out, two_questions_are_both_learned]:
+    start = time.time(); check(); print("ok", check.__name__, round(time.time() - start), "s", flush=True)

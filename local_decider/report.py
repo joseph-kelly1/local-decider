@@ -2,21 +2,17 @@
 import math
 from collections import Counter
 
-from .examples import asked, engine_keys, names
+from .examples import asked, names
 
 TARGET = .95        # how often the model should be right when it decides alone
 GRID = [math.exp(math.log(.25) + i * (math.log(16) / 120)) for i in range(121)]
 
 
-def softmax(logits, temperature=1.0):
-    top = max(logits.values())
-    e = {k: math.exp((v - top) / temperature) for k, v in logits.items()}
+def softmax(scores, temperature=1.0):
+    top = max(scores.values())
+    e = {k: math.exp((v - top) / temperature) for k, v in scores.items()}
     total = sum(e.values())
     return {k: v / total for k, v in e.items()}
-
-
-def by_name(question, logits):
-    return {name: logits[key] for name, key in engine_keys(question).items()}
 
 
 def judged(task, rows, scores, temperature=1.0):
@@ -24,7 +20,7 @@ def judged(task, rows, scores, temperature=1.0):
     out = []
     for r, s in zip(rows, scores):
         for q in (asked(q, r.get("options")) for q in task["questions"]):
-            p = softmax(by_name(q, s[q["id"]]), temperature)
+            p = softmax(s[q["id"]], temperature)
             pick = max(p, key=p.get)
             order = names(q)
             out.append({"q": q["id"], "text": r["text"], "pick": pick, "sure": p[pick], "p": p, "answer": r["answers"][q["id"]], "clear": r["clear"][q["id"]],

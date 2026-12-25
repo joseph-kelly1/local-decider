@@ -16,7 +16,7 @@ def find(name):
 
 
 def make(a):
-    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train)
+    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size)
     finish(folder, a)
 
 
@@ -65,9 +65,11 @@ def decide(a):
     card, choice = read_json(folder / "scorecard.json"), read_json(folder / "choice.json")
     if not card:
         raise SystemExit(f"{a.name} isn't finished. Continue it with: local-decider resume {a.name}")
+    if "size" not in card:
+        raise SystemExit(f"{a.name} was made by an older version, whose models no longer run. Make it again with: local-decider make \"{card['task']['sentence']}\" --name another-name")
     task, trained = read_json(folder / "task.json"), choice["model"] == "trained"
-    gpu = next((i for i, free, _ in engine.gpus() if free > 5), None) if not a.cpu else None
-    model = engine.Decider(folder / "model" if trained else engine.START, gpu, folder / "engine.log")
+    gpu = next((g[0] for g in engine.gpus() if g[1] > 3), None) if not a.cpu else None
+    model = engine.Decider(folder / "model" if trained else card["size"], gpu, folder / "engine.log")
     short = gpu is None and (card.get("short") or {}).get("use")
     settings, changing = card["short"] if short else card, pick.is_pick(task)
     if changing and a.text is not None and len(set(a.options or [])) < max(2, len(a.options or [])):
@@ -85,10 +87,10 @@ def decide(a):
             got = model.ask(examples.shorten(record) if short else record)
             answers = {}
             for q in (examples.asked(q, options) for q in task["questions"]):
-                p = report.softmax(report.by_name(q, got["logits"][q["id"]]), settings["temperature"])
-                pick = max(p, key=p.get)
+                p = report.softmax(got["scores"][q["id"]], settings["temperature"])
+                best = max(p, key=p.get)
                 cutoff = settings["cutoffs"][q["id"]]
-                answers[q["id"]] = {"answer": pick, "confidence": round(p[pick], 4), "probabilities": {k: round(v, 4) for k, v in p.items()}, "needs_review": cutoff is None or p[pick] < cutoff}
+                answers[q["id"]] = {"answer": best, "confidence": round(p[best], 4), "probabilities": {k: round(v, 4) for k, v in p.items()}, "needs_review": cutoff is None or p[best] < cutoff}
             print(json.dumps({"model": a.name, "answers": answers}, ensure_ascii=False), flush=True)
     finally:
         model.close()
@@ -108,7 +110,7 @@ def with_options(line):
     return text, options
 
 
-def main():
+def main(words=None):
     top = argparse.ArgumentParser(prog="local-decider", description=__doc__)
     sub = top.add_subparsers(dest="command", required=True)
 
@@ -122,6 +124,7 @@ def main():
     p.add_argument("--mode", choices=MODES, default="quick", help="quick: 300 practice examples; full: 1,200")
     p.add_argument("--name", help="project name (default: from the sentence)")
     p.add_argument("--teacher", help="the Ollama model that writes and labels the examples")
+    p.add_argument("--size", choices=engine.SIZES, help="large: more accurate. base: about four times faster without a graphics card. Default: large if this machine's graphics card can train it")
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--always-train", action="store_true", help="train even if the untrained model is already good enough")
     running(p)
@@ -141,7 +144,7 @@ def main():
     p.set_defaults(run=show)
     sub.add_parser("list", help="list projects").set_defaults(run=listing)
     sub.add_parser("setup", help="install the engine now instead of on the first run").set_defaults(run=lambda a: engine.setup())
-    a = top.parse_args()
+    a = top.parse_args(words)
     try:
         a.run(a)
     except KeyboardInterrupt:

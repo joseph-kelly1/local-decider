@@ -10,14 +10,15 @@ import sys
 import time
 from pathlib import Path
 
-from .engine_worker import BASE, BASE_REVISION, MAX_INPUT
-from .store import home
+from .engine_worker import SIZES
+from .store import home, read_json, write_json
 
 WORKER = str(Path(__file__).with_name("engine_worker.py"))
-KEV_URL = "https://github.com/jaredpalmer/kev"
-KEV_COMMIT = "c81e69a95987f5bc66e42914492c4e1da675b98e"
-START = f"{BASE}@{BASE_REVISION}"     # the untrained model
-SMALL_GB, FAST_GB = 6, 15             # free GPU memory needed to train at all, and to train without the slower memory saving
+PACKAGES = ["torch==2.8.0", "transformers==5.17.0", "tokenizers==0.23.2", "safetensors==0.8.0", "numpy"]
+# GB of graphics memory needed to train at all, and to train without the slower memory saving (measured, see experiments/deberta)
+NEEDS = {"large": (6, 10), "base": (3, 5)}
+RATE = {"large": 2e-5, "base": 3e-5}
+MOST_OPTIONS = 10       # with more, an example practises on its answer and some of the others, different ones each round: a third faster and just as good
 
 
 class EngineError(RuntimeError):
@@ -32,43 +33,36 @@ class OutOfMemory(EngineError):
 
 def engine_python():
     given = os.environ.get("LOCAL_DECIDER_ENGINE")
-    return Path(given).expanduser() if given else home() / "engine" / "kev" / ".venv" / "bin" / "python"
+    return Path(given).expanduser() if given else home() / "engine" / PACKAGES[0].replace("==", "-") / "bin" / "python"
 
 
 def setup(log=print):
-    """Install the pinned engine if it isn't there. Needs git and uv."""
+    """Install the engine's own Python, PyTorch and transformers if they aren't there. Needs uv."""
     python = engine_python()
-    if python.exists() and (os.environ.get("LOCAL_DECIDER_ENGINE") or (home() / "engine" / "ready").exists()):
-        return
     if os.environ.get("LOCAL_DECIDER_ENGINE"):
-        raise SystemExit(f"LOCAL_DECIDER_ENGINE points to {python}, which doesn't exist.")
-    for tool in ("git", "uv"):
-        if not shutil.which(tool):
-            raise SystemExit(f"Installing the engine needs {tool}, which isn't installed.")
-    folder = home() / "engine"
-    folder.mkdir(parents=True, exist_ok=True)
-    log("installing the engine (once; several GB)")
-    steps = [] if (folder / "kev" / ".git").exists() else [["git", "clone", "-q", "--filter=blob:limit=300k", KEV_URL, str(folder / "kev")]]
-    steps += [["git", "-C", str(folder / "kev"), "checkout", "-q", KEV_COMMIT], ["uv", "sync", "-q", "--directory", str(folder / "kev"), "--extra", "serve"]]
-    for step in steps:
+        if not python.exists():
+            raise SystemExit(f"LOCAL_DECIDER_ENGINE points to {python}, which doesn't exist.")
+        return
+    folder = python.parents[1]
+    if (folder / "ready").exists():
+        return
+    if not shutil.which("uv"):
+        raise SystemExit("Installing the engine needs uv, which isn't installed. See https://docs.astral.sh/uv/")
+    log(f"installing the engine (once; {'about 7 GB' if gpus() else 'about 1 GB'})")
+    # without a graphics card the ordinary Linux package would bring gigabytes that can't be used
+    plain = ["--index", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match"] if sys.platform == "linux" and not gpus() else []
+    for step in (["uv", "venv", "-q", "--clear", "--python", "3.12", str(folder)], ["uv", "pip", "install", "-q", "--python", str(python), *PACKAGES, *plain]):
         if subprocess.run(step).returncode:
-            raise SystemExit(f"Installing the engine failed at: {' '.join(step[:4])}")
-    if gpus():   # optional: trains about a third faster. ziglang brings the C compiler that it needs.
-        if subprocess.run(["uv", "pip", "install", "-q", "--python", str(python), "flash-linear-attention==0.5.2", "triton==3.7.1", "ziglang"]).returncode == 0:
-            compiler = python.with_name("gcc")
-            compiler.write_text('#!/bin/sh\nexec "$(dirname "$0")/python" -m ziglang cc "$@"\n')
-            compiler.chmod(0o755)
-        else:
-            log("the speed-up package didn't install; training will be slower")
+            raise SystemExit(f"Installing the engine failed at: {' '.join(step[:3])}")
     (folder / "ready").touch()
 
 
 # --- the GPU --------------------------------------------------------------------------------------------------------------
 
 def gpus():
-    """[(index, free GB, busy %)] for NVIDIA GPUs, most free memory first."""
+    """[(index, free GB, busy %, total GB)] for NVIDIA GPUs, most free memory first."""
     try:
-        out = subprocess.run(["nvidia-smi", "--query-gpu=index,memory.free,utilization.gpu", "--format=csv,noheader,nounits"],
+        out = subprocess.run(["nvidia-smi", "--query-gpu=index,memory.free,utilization.gpu,memory.total", "--format=csv,noheader,nounits"],
                              capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return []
@@ -76,18 +70,24 @@ def gpus():
         return []
     rows = [[int(re.sub(r"\D", "", x) or 0) for x in line.split(",")] for line in out.stdout.splitlines() if line.strip()]
     only = os.environ.get("LOCAL_DECIDER_GPU")
-    return sorted(((i, free / 1024, busy) for i, free, busy in rows if only is None or str(i) == only), key=lambda g: -g[1])
+    return sorted(((i, free / 1024, busy, total / 1024) for i, free, busy, total in rows if only is None or str(i) == only), key=lambda g: -g[1])
 
 
-def free_gpu(teacher, log, wait=1800):
-    """Make room for training. Only ever unloads Ollama models, and only once the GPU is idle."""
-    if not gpus():
+def best_size():
+    """The larger model if a graphics card here can train it, otherwise the smaller one."""
+    return "large" if max((g[3] for g in gpus()), default=0) >= NEEDS["large"][0] - .3 else "base"       # an "8 GB" card reports a little less
+
+
+def free_gpu(teacher, log, size, wait=1800):
+    """Make room for training. Only ever unloads Ollama models, and only once the GPU is idle. None if no card is big enough."""
+    least, plenty = NEEDS[size]
+    if max((g[3] for g in gpus()), default=0) < least - .3:
         return None
     deadline = time.time() + wait
     while True:
-        index, free, _ = gpus()[0]
+        index, free = gpus()[0][:2]
         loaded = teacher.loaded() if teacher and teacher.is_local else []
-        if free >= FAST_GB or not loaded and free >= SMALL_GB:
+        if free >= plenty or not loaded and free >= least - .5:
             return index, free
         ours = [m["name"] for m in loaded if m["name"].split(":latest")[0] == teacher.model.split(":latest")[0]] if loaded else []
         others = [m["name"] for m in loaded if m["name"] not in ours]
@@ -97,7 +97,7 @@ def free_gpu(teacher, log, wait=1800):
             log(f"unloading {name} to free the GPU")
             teacher.unload(name)
         if time.time() > deadline:
-            raise SystemExit(f"The GPU has only {free:.1f} GB free and training needs {SMALL_GB} GB. Free some memory and run the same command to continue.")
+            raise SystemExit(f"The GPU has only {free:.1f} GB free and training needs {least} GB. Free some memory and run the same command to continue.")
         time.sleep(4 if ours else 20)
 
 
@@ -111,11 +111,9 @@ def _die_with_parent():
 
 def _environment(gpu):
     python = engine_python()
-    env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "CUDA_VISIBLE_DEVICES": "" if gpu is None else str(gpu)}
+    env = {**os.environ, "PYTHONUNBUFFERED": "1", "TOKENIZERS_PARALLELISM": "false", "CUDA_DEVICE_ORDER": "PCI_BUS_ID", "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True", "CUDA_VISIBLE_DEVICES": "" if gpu is None else str(gpu)}
     if gpu is None:    # more threads than this slow each other down, and other programs need cores too
         env.setdefault("OMP_NUM_THREADS", str(max(1, min(8, (os.cpu_count() or 2) // 2))))
-    if python.with_name("gcc").exists():
-        env.update(CC=str(python.with_name("gcc")), PATH=f"{python.parent}{os.pathsep}{env.get('PATH', '')}")
     return env
 
 
@@ -137,38 +135,37 @@ def _run(args, gpu, logfile, on_line=lambda line: None):
         raise EngineError(f"{reason[-1][:300] if reason else 'the engine stopped'} (details in {logfile})")
 
 
-def score(run, pairs, gpu, logfile):
+def score(model, pairs, gpu, logfile):
     """pairs: [(examples file, scores file)]. All are scored with the model loaded once."""
-    _run([WORKER, "score", str(run), "cpu" if gpu is None else "cuda", *[str(x) for pair in pairs for x in pair]], gpu, logfile)
+    _run([WORKER, "score", str(model), "cpu" if gpu is None else "cuda", *[str(x) for pair in pairs for x in pair]], gpu, logfile)
 
 
-def set_temperature(run, value, logfile):
-    _run([WORKER, "temperature", str(run), str(value)], None, logfile)
+def set_temperature(model, value):
+    """Keep the confidence setting with the model, so the folder can be used on its own."""
+    write_json(model / "decider.json", {**read_json(model / "decider.json", {}), "temperature": value})
 
 
-def train(data, out, gpu, free, epochs, rate, seed, logfile, log):
-    """Train to a side folder, then rename, so a finished-looking folder is always finished."""
-    side = out.with_name(out.name + ".part")
-    shown = [0.0]
+def epochs(examples):
+    """How often to go through the examples. Many examples already give enough practice in fewer rounds."""
+    return 4 if examples > 600 else 8
+
+
+def train(data, out, gpu, free, size, rounds, seed, logfile, log):
+    """Train in a side folder, then rename, so a finished-looking folder is always finished. A stopped training goes on from
+    its last safety copy, which long ones make every ten minutes."""
+    side, shown = out.with_name(out.name + ".part"), [time.time()]
+    side.mkdir(exist_ok=True)
 
     def progress(line):
-        m = re.search(r"step (\d+)/(\d+).*?loss ([\d.]+)", line)
+        m = re.search(r"step (\d+)/(\d+)", line)
         if m and time.time() - shown[0] > 60:
             shown[0] = time.time()
             log(f"  training {100 * int(m[1]) // int(m[2])}%")
 
-    # (examples at once, memory saving); each is slower and smaller than the one before
-    settings = [(2, 0), (2, 1), (1, 1)] if free >= FAST_GB else [(2, 1), (1, 1)]
-    for batch, saving in settings:
-        shutil.rmtree(side, ignore_errors=True)
-        try:
-            _run(["-m", "kev.train", "--data", str(data), "--base", "Qwen/Qwen3.5-0.8B-Base", "--init_from", START, "--epochs", str(epochs), "--lr", str(rate),
-                  "--batch", str(batch), "--accum", str(8 // batch), "--checkpointing", str(saving), "--max_state", str(MAX_INPUT), "--dtype", "fp32", "--device", "cuda", "--seed", str(seed), "--out", str(side)], gpu, logfile, progress)
-            break
-        except OutOfMemory:
-            if (batch, saving) == settings[-1]:
-                raise
-            log("  not enough GPU memory; trying again with slower, smaller settings")
+    lean = gpu is not None and free < NEEDS[size][1]
+    settings = {"data": str(data), "out": str(side), "model": size, "device": "cpu" if gpu is None else "cuda", "epochs": rounds, "rate": RATE[size], "seed": seed,
+                "lean": lean, "room": 2048 if lean or gpu is None else 8192, "freeze": True, "cap_gb": 0, "most_options": MOST_OPTIONS, "save_every": 600}
+    _run([WORKER, "train", json.dumps(settings)], gpu, logfile, progress)
     shutil.rmtree(out, ignore_errors=True)
     side.rename(out)
 

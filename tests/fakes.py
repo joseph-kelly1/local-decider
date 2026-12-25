@@ -66,24 +66,29 @@ class FakeTeacher:
 
 
 class FakeEngine:
-    START = "fake@1"
+    SIZES = {"large": ("fake-large", "1"), "base": ("fake-base", "1")}
 
     def __init__(self, untrained=.6, trained=.9):
         self.skill, self.trained_times = {"untrained": untrained, "trained": trained}, 0
 
-    def free_gpu(self, teacher, log):
+    def free_gpu(self, teacher, log, size):
         return 0, 16
 
+    def best_size(self):
+        return "large"
+
+    def epochs(self, examples):
+        return 8
+
     def score(self, run, pairs, gpu, logfile):
-        skill = self.skill["untrained" if run == self.START else "trained"]
+        skill = self.skill["untrained" if run in self.SIZES else "trained"]
         for source, target in pairs:
             rows = []
             for n, line in enumerate(Path(source).read_text().splitlines()):
-                r, rng = json.loads(line), random.Random(f"{n}{run == self.START}")
+                r, rng = json.loads(line), random.Random(f"{n}{run in self.SIZES}")
                 scores = {}
                 for qid, q in r["questions"].items():
-                    keys = list(q["criteria"]) if q["type"] == "choice" else ["false", "true"] if q["type"] == "noul" else [str(i) for i in range(len(q["criteria"]))]
-                    right = q["label"] if q["type"] == "choice" else str(q["label"]).lower()
+                    keys, right = list(q["options"]), q["answer"]
                     good = rng.random() < skill
                     pick = right if good else rng.choice([k for k in keys if k != right])
                     scores[qid] = {k: (rng.uniform(2, 5) if good else rng.uniform(.5, 2)) if k == pick else 0.0 for k in keys}
@@ -94,5 +99,5 @@ class FakeEngine:
         self.trained_times += 1
         out.mkdir(exist_ok=True)
 
-    def set_temperature(self, run, value, logfile):
+    def set_temperature(self, run, value):
         (run / "temperature").write_text(str(value))

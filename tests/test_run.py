@@ -1,3 +1,6 @@
+import contextlib
+import io
+import json
 import multiprocessing
 import os
 import tempfile
@@ -87,12 +90,13 @@ class RunTest(unittest.TestCase):
             self.assertNotEqual(a["intended"], b["intended"])
         for r, line in zip(rows, store.read_lines(folder / "practice.jsonl")):
             q = line["questions"]["pick"]
-            self.assertEqual((list(q["criteria"]), q["label"]), (r["options"], r["answers"]["pick"]))
+            self.assertEqual((list(q["options"]), q["answer"]), (r["options"], r["answers"]["pick"]))
 
-    def test_killed_runs_resume_to_the_same_result(self):
-        for kind in ("choice", "pick"):
-            with self.subTest(kind):
-                self.kill_and_resume(kind)
+    def test_killed_run_resumes_to_the_same_result(self):
+        self.kill_and_resume("choice")
+
+    def test_killed_run_with_changing_options_resumes_to_the_same_result(self):
+        self.kill_and_resume("pick")
 
     def kill_and_resume(self, kind):
         whole, broken = start("sort", name="whole-" + kind), start("sort", name="broken-" + kind)
@@ -110,6 +114,25 @@ class RunTest(unittest.TestCase):
             self.assertEqual(got[key], want[key], key)
         for name in examples.SETS:
             self.assertEqual((broken / f"{name}.rows.jsonl").read_bytes(), (whole / f"{name}.rows.jsonl").read_bytes())
+
+    def test_deciding_from_the_command_line(self):
+        class Decider:
+            def __init__(self, *a):
+                self.seen = []
+
+            def ask(self, record):
+                return {"scores": {k: {o: float(o in record["text"]) * 9 for o in q["options"]} for k, q in record["questions"].items()}}
+
+            def close(self):
+                pass
+        for kind, extra, answer in (("choice", [], "blue"), ("pick", ["--options", "a blue one", "a red one"], "a blue one")):
+            run_once(start("sort", name=kind), question=kind)
+            said = io.StringIO()
+            with mock.patch.object(cli.engine, "Decider", Decider), mock.patch.object(cli.engine, "gpus", lambda: []), contextlib.redirect_stdout(said):
+                cli.main(["decide", kind, "I want a blue one", *extra])
+            got = next(iter(json.loads(said.getvalue())["answers"].values()))
+            self.assertEqual(got["answer"], answer)
+            self.assertGreater(got["confidence"], .5)
 
     def test_good_untrained_model_is_not_trained(self):
         folder = start("sort", name="good")
@@ -139,7 +162,7 @@ class RunTest(unittest.TestCase):
         card = run_once(folder, question="many")
         self.assertTrue(card["short"]["use"])
         practice = store.read_lines(folder / "practice.jsonl")
-        bare = [r["questions"]["main_one"]["criteria"]["red"] is None for r in practice]
+        bare = [r["questions"]["main_one"]["options"]["red"] is None for r in practice]
         self.assertEqual(sum(bare), len(bare) // 2)
         self.assertIn("option names only", (folder / "scorecard.md").read_text())
         self.assertIsNone(run_once(start("sort", name="few"))["short"])
@@ -208,10 +231,10 @@ class PartsTest(unittest.TestCase):
         self.assertEqual(examples.settle(scale, ["a", "c", "b"])[0], "b")
         self.assertEqual(examples.settle(choice, ["a", "c", "c"]), ("c", {"a": 1 / 3, "c": 2 / 3}, False))
 
-    def test_yes_no_probabilities_are_not_swapped(self):
-        q = self.task("yes_no", "yes", "no")["questions"][0]
-        self.assertEqual(report.by_name(q, {"false": -1.0, "true": 2.0}), {"yes": 2.0, "no": -1.0})
-        self.assertIs(examples.record({"questions": [q]}, "x", {"q": "no"})["questions"]["q"]["label"], False)
+    def test_split_votes_become_shares_to_learn_from(self):
+        t = self.task("yes_no", "yes", "no")
+        self.assertEqual(examples.record(t, "x", {"q": "no"}, {"q": {"yes": 1 / 3, "no": 2 / 3}})["questions"]["q"]["target"], {"yes": 1 / 3, "no": 2 / 3})
+        self.assertNotIn("target", examples.record(t, "x", {"q": "no"}, {"q": {"no": 1.0}})["questions"]["q"])
 
     def test_cutoff(self):
         lines = [{"sure": 1 - i / 200, "right": i < 100} for i in range(200)]
@@ -235,6 +258,20 @@ class PartsTest(unittest.TestCase):
         self.assertEqual(ask(teacher.TeacherError("cut off")), [None])
         with self.assertRaises(SystemExit):
             ask(teacher.Unreachable("gone"))
+
+    def test_a_teacher_that_repeats_itself_does_not_end_the_run(self):
+        class Teacher:
+            def ask(self, prompt, schema, seed=0, temperature=0):
+                if self.broken:
+                    raise teacher.TeacherError("repeat limit reached")
+                return {k: "fine text" if k[0] == "1" else "x" * v["maxLength"] for k, v in schema["properties"].items()}
+        task = {"sentence": "s", "input_is": "i", "written_by": "w", **self.task("choice", "a", "b")}
+        specs = [{"answers": {"q": n}, "situation": "s", "form": "f", "words": 5, "detail": None, "messy": None} for n in ("a", "b")]
+        t = Teacher()
+        t.broken = False
+        self.assertEqual(examples.write_batch(t, task, specs, 1, lambda m: None), ["fine text", ""])      # a cut-off text is dropped
+        t.broken = True
+        self.assertEqual(examples.write_batch(t, task, specs, 1, lambda m: None), ["", ""])
 
     def test_votes_on_changing_options_go_back_to_the_right_text(self):
         class Teacher:      # always picks the candidate that repeats the input

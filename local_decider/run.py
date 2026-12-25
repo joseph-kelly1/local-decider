@@ -7,14 +7,13 @@ from . import ask, engine, examples, pick, plan, report
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
 from .teacher import Ollama
 
-MODES = {   # examples per set, and how fast to learn from them
-    "quick": {"practice": 300, "tuning": 200, "exam": 300, "rate": 6e-5, "epochs": 2},
-    "full": {"practice": 1200, "tuning": 200, "exam": 500, "rate": 6e-5, "epochs": 2},
+MODES = {   # examples per set
+    "quick": {"practice": 300, "tuning": 200, "exam": 300},
+    "full": {"practice": 1200, "tuning": 200, "exam": 500},
 }
 GOOD_ENOUGH = .95      # an untrained model that already matches the teacher this often isn't trained
 TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
 REWRITES = 2
-SMALL_SET = 600        # up to this many examples are practised in both forms; larger sets alternate
 TOP_UPS = 2            # extra rounds for answers that came out short
 
 
@@ -55,6 +54,14 @@ class Run:
     @property
     def settings(self):
         return {**MODES[self.p.state["mode"]], **self.p.state.get("overrides", {})}
+
+    @property
+    def size(self):
+        """Which of the two small models this project uses. Settled once, so a resumed run doesn't switch."""
+        if not self.p.state.get("size"):
+            self.p.state["size"] = self.engine.best_size()
+            self.p.save()
+        return self.p.state["size"]
 
     def seed(self, name):
         return self.p.state["seed"] * 100_000 + 10_000 * ("plan", "exam", "tuning", "practice").index(name)
@@ -174,6 +181,8 @@ class Run:
             kept += examples.keep_new([{"text": t, "spec": s} for s, t in zip(specs, texts)], seen)
             if (batch + 1) % 10 == 0:
                 p.log(f"  written {len(kept)}/{want}")
+        if not kept and not only:
+            raise SystemExit("The teacher didn't write a single usable example. A clearer sentence or a stronger teacher may help.")
         if len(kept) < want:
             p.log(f"  the teacher ran out of new ideas: {len(kept)} of {want}")
         labels = examples.label_all(self.teacher, task, [r["text"] for r in kept], votes, seed + 500, p.log)
@@ -214,7 +223,7 @@ class Run:
         return {"votes": votes, "answers": {k: x[0] for k, x in s.items()}, "shares": {k: x[1] for k, x in s.items()}, "clear": {k: x[2] for k, x in s.items()}}
 
     def gpu(self):
-        found = self.engine.free_gpu(self._teacher or (self.teacher if self.engine is engine else None), self.p.log)
+        found = self.engine.free_gpu(self._teacher or (self.teacher if self.engine is engine else None), self.p.log, self.size)
         return found if found else (None, 0)
 
     def records(self, name, short=False):
@@ -223,10 +232,7 @@ class Run:
         if short:
             rows = [examples.shorten(r) for r in rows]
         elif name == "practice" and examples.can_be_short(self.task):   # practise both forms
-            if len(rows) <= SMALL_SET:
-                rows += [examples.shorten(r) for r in rows]
-            else:
-                rows = [examples.shorten(r) if i % 2 else r for i, r in enumerate(rows)]
+            rows = [examples.shorten(r) if i % 2 else r for i, r in enumerate(rows)]
         write_jsonl(path, rows)
         return path
 
@@ -239,7 +245,7 @@ class Run:
 
     def score_untrained(self):
         gpu, _ = self.gpu()
-        self.engine.score(self.engine.START, [(self.records(s), self.p.path(f"{s}.untrained.json")) for s in ("tuning",)], gpu, self.p.path("engine.log"))
+        self.engine.score(self.size, [(self.records("tuning"), self.p.path("tuning.untrained.json"))], gpu, self.p.path("engine.log"))
         right = report.share(self.judge("untrained", "tuning"))
         self.p.log(f"  the untrained model matches the teacher on {right:.0%} of tuning examples")
         return {"accuracy": right}
@@ -251,9 +257,8 @@ class Run:
     def train(self):
         gpu, free = self.gpu()
         if gpu is None:
-            raise SystemExit("Training needs an NVIDIA GPU. The examples are saved; copy the project folder to a machine with one to continue.")
-        s = self.settings
-        self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, s["epochs"], s["rate"], self.p.state["seed"], self.p.path("engine.log"), self.p.log)
+            self.p.log("  there is no graphics card that can do this, so the processor does it; expect it to take a while")
+        self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, self.size, self.engine.epochs(len(self.rows("practice"))), self.p.state["seed"], self.p.path("engine.log"), self.p.log)
         self.engine.score(self.p.path("model"), self.trained_pairs("tuning"), gpu, self.p.path("engine.log"))
         right = report.share(self.judge("trained", "tuning"))
         self.p.log(f"  the trained model matches the teacher on {right:.0%} of tuning examples")
@@ -270,7 +275,7 @@ class Run:
                             "cutoffs": {q["id"]: report.fit_cutoff([j for j in lines if j["q"] == q["id"]]) for q in self.task["questions"]}}
         best = max(options, key=lambda m: (found[m]["accuracy"], -found[m]["log_loss"]))
         if best == "trained":
-            self.engine.set_temperature(self.p.path("model"), found[best]["temperature"], self.p.path("engine.log"))
+            self.engine.set_temperature(self.p.path("model"), found[best]["temperature"])
         write_json(self.p.path("choice.json"), {"model": best, "all": found})
         self.p.log(f"  using the {best} model")
 
@@ -278,7 +283,7 @@ class Run:
         """Taken once, after every choice has been made."""
         gpu, _ = self.gpu()
         data = self.records("exam")
-        self.engine.score(self.engine.START, [(data, self.p.path("exam.untrained.json"))], gpu, self.p.path("engine.log"))
+        self.engine.score(self.size, [(data, self.p.path("exam.untrained.json"))], gpu, self.p.path("engine.log"))
         if not self.skip_training:
             self.engine.score(self.p.path("model"), self.trained_pairs("exam"), gpu, self.p.path("engine.log"))
         return {"device": "cpu" if gpu is None else "gpu"}
@@ -301,7 +306,7 @@ class Run:
         card = {"task": {k: task[k] for k in ("title", "sentence", "answers", "questions", "rules", "assumptions", "option_is", "fewest_options", "most_options") if k in task}, "model": model, "exam": exam,
                 "untrained_exam": {q["id"]: report.measure(only(base, q["id"]), found["untrained"]["cutoffs"][q["id"]]) for q in task["questions"]},
                 "short": short, "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
-                "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "base": self.engine.START,
+                "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "base": self.engine.SIZES[self.size][0], "size": self.size,
                 "trained": model == "trained", "why_untrained": "the untrained model was already good enough" if self.skip_training else "training didn't beat the untrained model",
                 "practice": len(self.rows("practice")), "tuning": len(self.rows("tuning")), "exam_size": len(self.rows("exam")), "mode": state["mode"],
                 "ms_each": read_json(self.p.path(f"exam.{model}.json"))["ms_each"], "device": state["done"]["exam"]["device"], "minutes": sum(s["seconds"] for s in state["done"].values()) / 60}
@@ -351,13 +356,13 @@ def projects_dir():
     return home() / "projects"
 
 
-def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=False):
+def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=False, size=None):
     """The folder for this sentence. The same sentence and mode give the same folder, so repeating a command continues it."""
     folder = projects_dir() / (name or f"{slug(sentence)}-{mode}")
     state = read_json(folder / "run.json")
     if state is None:
         folder.mkdir(parents=True, exist_ok=True)
-        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "always_train": always_train, "done": {}})
+        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "always_train": always_train, "size": size, "done": {}})
     elif state["sentence"] != sentence or state["mode"] != mode:
         raise SystemExit(f"{folder.name} already exists for another sentence or mode. Choose another --name.")
     return folder
