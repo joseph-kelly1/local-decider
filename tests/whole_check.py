@@ -72,8 +72,8 @@ try:
     app.until(lambda p: len(seen()) >= 3); say("training has begun")
     start = time.time(); assert not app.ask(f"project/{NAME}/pause", {})["running"]; at = seen()[-1]; time.sleep(8)
     assert seen()[-1] == at and (HOME / "projects" / NAME / "model.part" / "stopped.pt").exists(); say(f"paused at step {at}, saving took {time.time() - start - 8:.0f} s")
-    # the step it was doing when asked to pause is saved, but not always in the log
-    app.ask(f"project/{NAME}/go-on", {}); app.until(lambda p: seen()[-1] > at); assert {at + 1, at + 2} & set(seen()); say("went on from there")
+    # the steps it did while the pause was on its way are saved, but not in the log
+    app.ask(f"project/{NAME}/go-on", {}); app.until(lambda p: seen()[-1] > at); saved = int(re.findall(r"continuing at step (\d+)/", (HOME / "projects" / NAME / "engine.log").read_text(encoding="utf-8"))[-1]); assert at <= saved <= at + 4 and saved + 1 in seen(), (at, saved); say(f"went on from step {saved}")
     app.process.kill(); app.process.wait(); at = seen()[-1]; time.sleep(15); assert seen()[-1] > at, "it stopped together with the app"; say("training goes on without the app")
     app = App(); assert app.ask("project/" + NAME)["running"]
     p = app.until(lambda p: p["phase"] == "finished"); steps = seen(); assert len(steps) == len(set(steps)), "it did something twice"
