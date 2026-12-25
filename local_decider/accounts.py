@@ -30,7 +30,8 @@ TERMINAL = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-9;?]*[ -/]*[@-
 
 def _environment(extra=None):
     """The person's own settings, minus keys that would quietly bill another account than the one they signed in with."""
-    dropped = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "CLAUDECODE"}
+    dropped = {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "CLAUDECODE",
+               "PSMODULEPATH"}       # from a newer PowerShell, it breaks the one that comes with Windows
     env = {k: v for k, v in os.environ.items() if k not in dropped and not k.startswith("CLAUDE_CODE_")}
     usual = [Path.home() / p for p in (".local/bin", ".claude/local", ".codex/bin")] + [Path(env.get("LOCALAPPDATA", ""), p) for p in ("Programs/OpenAI/Codex/bin", "agy/bin") if system.WINDOWS]
     env["PATH"] = os.pathsep.join([env.get("PATH", ""), *map(str, usual)])

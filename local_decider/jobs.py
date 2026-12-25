@@ -38,12 +38,15 @@ def begin(folder, what):
 
 def stop(folder, wait=90):
     """Pause. The run saves where it is and gives the graphics card back."""
-    job = read_json(folder / "job.json", {})
-    write_json(folder / "job.json", {**job, "want": None})
-    if job.get("pid") and running(folder):
-        system.interrupt(job["pid"])
     until = time.time() + wait
-    while running(folder) and time.time() < until:
+    while True:
+        job = read_json(folder / "job.json", {})
+        if job.get("want"):         # looked at each time, because one that was only just starting writes it once more
+            write_json(folder / "job.json", {**job, "want": None})
+            if job.get("pid") and running(folder):
+                system.interrupt(job["pid"])
+        if not running(folder) or time.time() > until:
+            break
         time.sleep(.2)
     return not running(folder)
 
@@ -54,6 +57,13 @@ def carry_on():
         job = read_json(path, {})
         if job.get("want") and not job.get("problem") and not running(path.parent):
             begin(path.parent, job["want"])
+
+
+def note(folder, **new):
+    """Say how this process ended, unless another one has been asked for since."""
+    job = read_json(folder / "job.json", {})
+    if job.get("pid") == os.getpid():
+        write_json(folder / "job.json", {**job, **new})
 
 
 def work(name, what):
@@ -85,14 +95,14 @@ def work(name, what):
                 run.p.save()
             run.go()
         over.append(1)
-        write_json(folder / "job.json", {**job, "want": None})
+        note(folder, want=None)
     except KeyboardInterrupt:
         pass        # paused: job.json already says that nothing is wanted
     except (SystemExit, EngineError, TeacherError) as error:
-        write_json(folder / "job.json", {**job, "problem": str(error)[:600]})
+        note(folder, problem=str(error)[:600])
         raise
     except BaseException as error:
-        write_json(folder / "job.json", {**job, "problem": f"Something unexpected went wrong ({type(error).__name__}: {str(error)[:300]}). Everything so far is saved."})
+        note(folder, problem=f"Something unexpected went wrong ({type(error).__name__}: {str(error)[:300]}). Everything so far is saved.")
         raise
     finally:
         turn.close()

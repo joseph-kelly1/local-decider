@@ -159,6 +159,13 @@ class App(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
+    def test_an_ending_job_leaves_the_next_one_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for pid, want in ((None, "train"), (os.getpid(), None)):
+                (Path(tmp) / "job.json").write_text(json.dumps({"want": "train", "problem": None, "pid": pid}))
+                jobs.note(Path(tmp), want=None)
+                self.assertEqual(json.loads((Path(tmp) / "job.json").read_text())["want"], want)
+
     def test_looks_at_this_computer(self):
         found = machine.look(tempfile.gettempdir())
         print(found)
