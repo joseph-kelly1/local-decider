@@ -368,12 +368,17 @@ def remove(name, q):
 # --- trying a finished model ----------------------------------------------------------------------------------------------------------------
 
 class _Loaded:
-    """At most one model stays loaded between questions."""
+    """At most one model stays loaded between questions. One thread does all of it: Linux ends the model's process when the
+    thread that started it ends, and a request's own thread is gone as soon as the page closes its connection."""
 
     def __init__(self):
+        self.worker = ThreadPoolExecutor(1)
         self.lock, self.model, self.used = threading.Lock(), None, 0
 
     def ask(self, name, texts, options):
+        return self.worker.submit(self._ask, name, texts, options).result()
+
+    def _ask(self, name, texts, options):
         with self.lock:
             if not self.model or self.model.name != name:
                 self._close()

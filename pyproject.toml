@@ -5,7 +5,7 @@ description = "Describe a decision in one sentence. Get a small model that makes
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["uv"]       # installs the engine; nothing else is needed
 
 [project.scripts]
 local-decider = "local_decider.cli:main"

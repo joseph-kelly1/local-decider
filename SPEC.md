@@ -1,6 +1,6 @@
 # Local Decider: v1 spec
 
-Status: draft 2, 2026-12-24. The command-line version (M1) works with Ollama; the rest isn't built yet. "Local Decider" is a working name.
+Status: draft 3, 2026-12-25. The command line and the browser app work with Ollama. Signing in with an account is built but not yet tried with a real account. "Local Decider" is a working name.
 
 ## What it is
 
@@ -30,15 +30,20 @@ An open-source app that turns one sentence, and your answers to a few questions,
 
 ## User flow
 
-1. **Connect a teacher** (first time only).
-2. **Type one sentence.** For example, "Sort support messages into billing, shipping or returns."
-3. **Answer a few questions.** Each comes with suggested answers and a best guess, so pressing Enter is enough.
-4. **Leave.** The app shows progress but needs nothing. It survives closing the browser or restarting the app.
-5. **Come back to a finished model** with a scorecard, a box to try it, and a local API that is already running.
+`local-decider` opens the app in the browser. Each step fills the page, with a back button and a progress bar.
+
+1. **The computer.** It checks the graphics card, memory, processor and disk, says plainly whether that is enough, and lets the person limit what training may use. Training can also run on another computer (see "Training on another computer").
+2. **The teacher.** A local one through Ollama, or an account. One model for everything, or a strong one that leads and a cheaper one that helps.
+3. **What it should decide,** in one sentence. For example, "Sort support messages into billing, shipping or returns."
+4. **A few questions,** one per page. Each comes with suggested answers and a best guess.
+5. **Training.** Every step, the time each took and the time left. It needs nothing and survives closing the browser, closing the app and restarting the computer.
+6. **The result:** an honest score, a box to try it, many texts at once, and how to use it elsewhere.
+
+The next model starts at step 3.
 
 **Always optional, never prompted during a run:**
-- Open "What I assumed" to see the rules the teacher chose. Changing one starts a new version.
-- Mark a wrong decision while trying the model. The next version learns from it.
+- Open "How it was made" to see what the teacher assumed, its rules, what the model got wrong, and where real examples came from. *Not built yet:* changing a rule to start a new version.
+- *Not built yet:* mark a wrong decision while trying the model, so that the next version learns from it.
 
 ## What it asks
 
@@ -60,7 +65,7 @@ The code drops questions of a kind that can't matter for this sentence, and a se
 | Should I train? | Decided by the scores |
 | Which model size? | Chosen from the detected hardware |
 | Can I free up the GPU? | Handled automatically; explained once on the connect screen |
-| How much can I spend? | A default limit, shown and editable on the connect screen |
+| How much will it use of my plan? | Shown before starting: about 300 requests for one model, about 60 for one that only leads |
 | It isn't good enough. Now what? | Retries by itself, then delivers the best version with an honest verdict |
 
 ## The decision model
@@ -237,7 +242,15 @@ If the teacher misreads the sentence and doesn't ask about it, the exam will con
 
 ## Using the model
 
-The trained options are saved with the model, so callers can send only the input:
+From the browser app, the command line, or Python:
+
+```python
+from local_decider import load
+model = load("support-sorter")
+model("I was charged twice.")      # {"answer": "billing", "confidence": 0.94, "sure": True, "probabilities": {...}}
+```
+
+**A local web address for other programs (the rest of this section) is planned, not built.** The trained options are saved with the model, so callers can send only the input:
 
 ```http
 POST http://127.0.0.1:7979/v1/models/support-sorter/decide
@@ -281,22 +294,27 @@ The scorecard covers only the trained questions and options. Responses to anythi
 ## Architecture
 
 ```text
-Browser UI
+Browser pages (local_decider/pages)
    |
-App server ---- SQLite + project folders
-   |---- Teachers: Ollama, Claude Code, Codex, Antigravity
-   |---- Job runner: resumable steps, one job per GPU
-   '---- Engine interface: score, train, calibrate, serve
-              '---- DeBERTa engine (separate managed environment)
+App server (web.py) ---- project folders
+   |---- Teachers: Ollama (teacher.py), Claude Code, Codex, Antigravity (accounts.py)
+   |---- Jobs (jobs.py): one background process per project, one training at a time
+   '---- Engine: score, train, decide
+              |---- on this computer (engine.py)
+              '---- on another one over SSH (remote.py)
 ```
 
 | Part | Choice | Why |
 |---|---|---|
-| Server | Python, FastAPI | Same language as the training tools |
-| UI | React, shipped prebuilt | Users don't need Node |
-| Storage | SQLite and plain folders | Nothing to set up; easy to back up |
-| Install | `uvx local-decider` | One command; `uv` also supplies Python |
+| Server | Python's standard library | Nothing to install, and nothing that can break with an update |
+| Pages | Plain HTML, CSS and JavaScript, fonts included | No build step; nothing is loaded from the internet |
+| Storage | Plain folders | Nothing to set up; easy to back up |
+| Install | `uv tool install` | One command; `uv` also supplies Python |
 | Engine | Our own small trainer on PyTorch and transformers, pinned versions | Nothing else to install; trains in little memory and carries on after being stopped |
+
+**Who can open the app:** it listens only on this computer, and only for a browser that opened the printed link, which contains a key. Requests from other websites are refused.
+
+**Time left:** the first guess comes from earlier runs, or from ours. Finished steps correct it for a faster or slower teacher, and the current step for its own measured speed.
 
 **Why the engine gets its own environment:** PyTorch is several GB and the right build depends on the hardware. On first use the app installs it separately: about 7 GB with an NVIDIA card, about 1 GB without. This also keeps the engine replaceable.
 
@@ -310,6 +328,17 @@ App server ---- SQLite + project folders
 | No graphics card | Base model, trained on the processor | Works on 8 server cores ([time](experiments/deberta/README.md#what-it-needs)); not yet tried on a laptop |
 | Apple Silicon | Runs in v1.0; training in v1.1 | Not tested by us |
 | Windows | Through WSL, after Linux and Mac | To be tested |
+
+**Limits.** Training can be held to a part of the graphics memory, the memory and the processor cores. Without a graphics card it needs 7 GB of memory for full speed and works with 3 (measured peaks: 6.8, 3.7 and 2.7 GB, for the longest texts). With one it always takes about the same. The limits don't cover Ollama.
+
+### Training on another computer
+
+Over SSH, for example to a gaming PC. Tested against a Linux container with a password login, on its processor; not yet with a graphics card or a real second machine.
+
+- **Getting in:** with an existing SSH key, or with a password. The password is used once and never saved. With it the app adds its own login key there, because it has to be able to reconnect after a restart.
+- **What it leaves there:** the login key and the training program, about 7 GB with an NVIDIA card, in `~/.cache/local-decider`. A project's own files are removed when it is done.
+- **It survives a lost connection.** The training runs on its own over there, and this side only follows its log. In the test the network was cut for 25 seconds during training and nothing was lost.
+- The other computer's Ollama can be the teacher. Its first connection is trusted, as SSH's `accept-new` does; a changed computer is refused.
 
 ## Not in v1
 
