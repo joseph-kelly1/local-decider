@@ -159,7 +159,7 @@ async function limits() {
     if (c.gpu && value("gpu_gb") < c.gpu.plenty && c.gpu.total >= c.gpu.plenty) slow.push(`With less than ${c.gpu.plenty} GB of graphics memory, training can take several times as long.`);
     if (c.ram && value("ram_gb") < c.ram.plenty) slow.push(`With less than ${c.ram.plenty} GB of memory it works in smaller pieces, which is slower.`);
     if (!c.gpu && value("cores") < Math.min(8, c.cores)) slow.push("Fewer cores take longer.");
-    $(".note").textContent = slow.length ? slow.join(" ") + " The result is just as good." : (c.gpu ? "It also takes about 5 GB of ordinary memory, whatever you choose here. " : "More memory than this wouldn't make it faster. ") + "These limits are for the training. An AI that runs on this computer and writes the examples decides for itself how much it uses.";
+    $(".note").textContent = slow.length ? slow.join(" ") + " The result is just as good." : (c.gpu ? "It also takes about 4 GB of ordinary memory, whatever you choose here. " : "More memory than this wouldn't make it faster. ") + "These limits are for the training. An AI that runs on this computer and writes the examples decides for itself how much it uses.";
   };
   all("input[type=range]").forEach(i => { i.oninput = say; });
   say();

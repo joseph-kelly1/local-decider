@@ -24,8 +24,10 @@ Newest first.
   | Complaints, 9 topics | 64.8% | **68.9%** |
   | YouTube comments: spam or not | 93.3% | 94.3% |
   | What a question asks for, 6 answers | 77.5% | 78.5% |
+  | Questions about stories, options change | 42.8% | **60.5%** |
 
-  - In the first two, the examples found include other parts of the collection that the exam comes from, never the exam's own texts. That is as good as a search can get.
+  - **They help most when the options change.** Gemma's own questions taught the model nothing there. It still isn't good enough to rely on, and the app says so.
+  - In all but the third, the examples found include other parts of the collection that the exam comes from, never the exam's own texts. That is as good as a search can get.
   - **Without that collection, real examples made the spam model worse: 87.5%.** There were many real comments that weren't spam and few that were, so the model partly learned that real-looking means not spam. Politeness lost a little in the same way (0.28 to 0.25).
   - **So the app now uses real examples only if nearly every answer has enough of them.** Otherwise Gemma writes everything. We chose that rule after seeing these results. On the first new task, the questions in the table, it let the real examples in and they made no real difference.
   - **The app's own score is still too high on complaints:** 91%. It measures agreement with Gemma, and Gemma itself is right on only 76% of them.

@@ -9,6 +9,7 @@ DeBERTa large, 300 practice examples, one run each. Differences under about 3 po
 | Complaints, 9 topics (557) | 64.8% | **68.9%** | too few found, so none were used |
 | YouTube comments: spam or not (600) | 93.3% | 94.3% | **87.5%**, and 90.2% with an earlier search |
 | What a question asks for, 6 answers (586) | 77.5% | not run | 78.5% |
+| Stories, options change with each input (600) | 42.8% | **60.5%** | only one suitable dataset exists, and it is that collection |
 | How polite: agreement with people's ranking (600, 1 is perfect) | 0.28 | not run | 0.25, with the earlier search |
 
 "Allowed" means other texts of the same collection may be found. The exam's own texts never are: every one is compared and left out.
@@ -29,6 +30,10 @@ When only some answers have real examples, looking real gives the answer away. A
 **The rule we took from this:** real examples are used only if at most a quarter of the answers are short of them. With two or three answers, none may be. Otherwise Gemma writes everything. The rule was chosen after seeing these results.
 
 **A first test on a new task:** "Decide what kind of answer a question wants: a person, a place, a number, a description, an abbreviation or a thing." The search found real Google searches and similar questions for all but one answer (abbreviation), so the rule let them in. The result was level: 78.5% with them and 77.5% without. No text of the exam (TREC questions) was among them. So the rule did no harm here, but it didn't help either. Gemma itself gets 83.3%, and the untrained model 50.2%.
+
+## Where it helps most: options that change
+
+Gemma's own questions about stories taught the small model nothing (42.8%, the same as untrained). With 300 real questions, found by the app and answered by Gemma, it got 60.5%. That is close to the 63.7% that hand-picked real questions gave in [the engine test](../deberta/README.md). The app's own score was 73%, and it rightly said "not reliable". The stories of the exam were left out, but the questions come from the same collection, so this shows the best case. On a task for which nothing suitable is published, Gemma still writes everything.
 
 ## What it doesn't fix
 
