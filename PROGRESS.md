@@ -4,6 +4,7 @@ Newest first.
 
 ## 2026-12-25
 
+- **Clearer rules make Gemma a better teacher.** More than half of the model's mistakes on complaints and question types are ones Gemma makes too, often because the plan's definitions are vague. With clearer ones Gemma agrees with people on 81.5% of complaints instead of 75.6%, and on 91.3% of questions instead of 86.3% ([details](experiments/rules/README.md)). The app doesn't do this by itself yet, and no model has been trained with it.
 - **The app opens in the browser.** `local-decider` shows one step per page: the computer, the teacher, the sentence, the questions, the training and the result. A complete run with Gemma through these pages took 23 minutes.
   - **The first complete run found a bad fault: Gemma's check of its own plan dropped an answer that the sentence asked for** ("a number"), so the model could never have given it. The app now puts such answers back; 15 more plans for 5 sentences kept them all.
   - Checked on 586 questions labelled by people, that model gets **78.5%** right. Untrained it was 50.2%, and Gemma itself gets 83.3%. Its own score was 87%.
