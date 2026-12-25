@@ -57,7 +57,7 @@ def this_one():
     with open(keys, "a") as f:
         f.write("\n" + remote.key().with_name("login-key.pub").read_text())
     keys.chmod(0o600)
-    return remote.Remote(f"{getpass.getuser()}@127.0.0.1", "try")
+    return remote.Remote(f"{getpass.getuser()}@127.0.0.1:{PORT}", "try")
 
 
 def main():
