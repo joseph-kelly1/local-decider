@@ -47,11 +47,13 @@ The 26B teacher is `gemma4:26b-a4b-it-qat` in the fast runs (16 GB) and `gemma4:
 The timings above are with these. They are settings of the program under Ollama and not documented by Ollama itself, so they may stop working.
 
 ```bash
-OLLAMA_NUM_PARALLEL=8            # 16 for a 4B model
+OLLAMA_NUM_PARALLEL=8            # 16 for a 4B model. Check with `ollama ps` that it says 100% GPU
 LLAMA_ARG_CACHE_RAM=0            # don't keep old prompts: reads 65% faster
 LLAMA_ARG_CTX_CHECKPOINTS=0
 LLAMA_ARG_BACKEND_SAMPLING=1     # pick words on the graphics card: writes about 45% faster
 ```
+
+**All of the teacher has to fit on the graphics cards.** With only 3% of it on the processor, requests took several times longer. With 32,768 tokens for each request, `gemma4:26b-a4b` (24 GB) stops fitting on our two cards at 3 requests at once, and `gemma4:26b-a4b-it-qat` (16 GB) still fits at 8. The app now loads a teacher again if part of it is on the processor although there is room.
 
 Before we had them, the same runs with the 26B teacher took 210 to 294 seconds. That was also an earlier version of the app, so not all of the difference comes from the settings.
 

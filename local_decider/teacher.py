@@ -13,7 +13,7 @@ from urllib.parse import urlparse
 
 from .store import home, read_json, write_json
 
-PREFERRED = ["gemma4:26b-a4b", "gemma4:31b", "qwen3.8:27b", "gpt-oss:120b", "qwen4:35b-a3b", "qwen3.5:9b"]
+PREFERRED = ["gemma4:26b-a4b-it-qat", "gemma4:26b-a4b", "gemma4:31b", "qwen3.8:27b", "gpt-oss:120b", "qwen4:35b-a3b", "qwen3.5:9b"]
 CONTEXT = 8192
 MOST_AT_ONCE = 16         # requests at the same time
 LIMIT_WAIT, LIMIT_TRIES = 600, 7 * 24 * 6      # an account whose plan is used up is tried again every 10 minutes, for a week at most
@@ -25,6 +25,10 @@ class TeacherError(RuntimeError):
 
 class Unreachable(TeacherError):
     """No answer at all, as opposed to a bad one."""
+
+
+class NotNeeded(BaseException):
+    """Nobody waits for this work any more. Not an ordinary error, so that nothing tries it again."""
 
 
 class LimitReached(TeacherError):
@@ -181,6 +185,8 @@ class Ollama(Server):
         """Different parts of a run can ask at the same time; together they never send more than Ollama can do at once."""
         with self.lock:
             self.lock.wait_for(lambda: self.open < self.at_once)
+            if getattr(HERE, "dropped", None) and HERE.dropped.is_set():       # it would make Ollama load the teacher again, in the middle of the training
+                raise NotNeeded
             self.open += 1
             sent, under_way = self.at_once, self.open
         try:
@@ -274,6 +280,9 @@ class Aside:
         return self.got
 
 
+HERE = threading.local()      # .dropped: set once nobody waits for what this thread is doing
+
+
 def ahead(teacher, work, items, wanted=lambda: MOST_AT_ONCE, in_order=True):
     """(item, work(item)) in order, a few at the same time if the teacher can do that. Whoever stops listening early wastes the
     ones already under way; `wanted` says how many more will probably be needed, so that few are. Without `in_order`
@@ -282,11 +291,15 @@ def ahead(teacher, work, items, wanted=lambda: MOST_AT_ONCE, in_order=True):
         for item in items:
             yield item, work(item)
         return
-    pool, waiting, items = ThreadPoolExecutor(MOST_AT_ONCE), deque(), iter(items)
+    pool, waiting, items, dropped = ThreadPoolExecutor(MOST_AT_ONCE), deque(), iter(items), threading.Event()
+
+    def go(item):
+        HERE.dropped = dropped
+        return work(item)
     try:
         while True:
             while len(waiting) < max(1, min(teacher.at_once, wanted())) and (item := next(items, waiting)) is not waiting:
-                waiting.append((item, pool.submit(work, item)))
+                waiting.append((item, pool.submit(go, item)))
             if not waiting:
                 return
             if not in_order:
@@ -295,4 +308,5 @@ def ahead(teacher, work, items, wanted=lambda: MOST_AT_ONCE, in_order=True):
             waiting.remove(first)
             yield item, job.result()
     finally:
+        dropped.set()
         pool.shutdown(wait=False, cancel_futures=True)

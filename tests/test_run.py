@@ -229,6 +229,31 @@ class RunTest(unittest.TestCase):
             self.assertEqual(len(gone), again)
             r.p.unlock()
 
+    def test_a_kept_model_is_loaded_whole_after_training(self):
+        for room, times in ((9, 2), (1, 1)):
+            server, engine, did = FakeTeacher(), FakeEngine(), []
+            server.loaded = lambda: [{"name": "kept", "size": 10 * 2 ** 30, "size_vram": (10 if did.count("load") > 1 else 9) * 2 ** 30}]
+            server.load, server.unload = lambda *a: did.append("load"), lambda *a: did.append("unload")
+            engine.gpus = lambda: [(0, room, 0, 16)]
+            r = Run(start("sort", name=f"kept{room}"), teacher=server, engine_module=engine)
+            r.p.state["ollama_before"], r._ollama = [{"name": "kept", "context": 8192}], server
+            with mock.patch("time.sleep"):
+                r.put_back()
+            self.assertEqual(did.count("load"), times)
+            r.p.unlock()
+
+    def test_an_answer_the_teacher_made_up_counts_as_none_when_sorting(self):
+        class Teacher:
+            asked = 0
+
+            def plain(self, prompt, *rest):
+                self.asked += 1
+                return "1 red\n2 purple\n3 blue\n4 red"
+        t = Teacher()
+        self.assertEqual(examples.plainly(t, "p", ["red", "blue", "none"], 4, 1, "none"), ["red", "none", "blue", "red"])
+        self.assertEqual(t.asked, 1)
+        self.assertIsNone(examples.plainly(t, "p", ["red", "blue"], 4, 1))       # for a label that counts, it is asked properly
+
     def test_deciding_from_the_command_line(self):
         class Decider:
             def __init__(self, *a):

@@ -164,6 +164,27 @@ class AccountsTest(unittest.TestCase):
             self.assertEqual((got, t.at_once, max(busiest), t.tokens, t.open), (list(range(60)), settled, first, 60, 0))
             self.assertLessEqual(max(busiest[-3:]), settled)
 
+    def test_work_that_nobody_waits_for_sends_nothing_more(self):
+        sent, stopped = [], []
+
+        def call(url, path, body=None, timeout=900):
+            if path == "/api/tags":
+                return {"models": [{"name": "m"}]}
+            if path == "/api/generate":
+                sent.append(time.perf_counter())
+                time.sleep(.05)
+            return {"response": "{}"}
+        with mock.patch.object(teacher, "_call", call), mock.patch.object(teacher, "find_ollama", lambda address: "http://x"), tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": home}):
+            t = teacher.Ollama("m")
+            t.at_once = 4
+            for n, _ in teacher.ahead(t, lambda n: [t.ask("p", {}) for _ in range(6)], range(20), in_order=False):
+                stopped.append(time.perf_counter())
+                break
+            time.sleep(.4)
+            self.assertFalse([s for s in sent if s > stopped[0] + .02])
+            self.assertEqual(t.open, 0)
+            t.ask("p", {})       # everybody else can still ask
+
     def test_few_requests_are_wasted_at_the_end(self):
         class Teacher:
             at_once = 4

@@ -125,7 +125,7 @@ def suggestion(host):
     """Which teacher to download, for a computer that has none: the one we know best, or a smaller one if that won't fit."""
     f = facts(host)
     big = sum(c["total"] for c in f["cards"]) >= 15 or f["memory"] >= 30
-    return {"id": "gemma4:26b-a4b", "name": "Gemma 4", "gb": 17, "note": ""} if big else {"id": "qwen3.5:9b", "name": "Qwen 3.5", "gb": 7, "note": "It fits this computer, but we haven't tested it much."}
+    return {"id": "gemma4:26b-a4b-it-qat", "name": "Gemma 4", "gb": 16, "note": ""} if big else {"id": "qwen3.5:9b", "name": "Qwen 3.5", "gb": 7, "note": "It fits this computer, but we haven't tested it much."}
 
 
 def teachers(q):

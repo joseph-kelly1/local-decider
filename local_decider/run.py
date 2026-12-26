@@ -126,13 +126,19 @@ class Run:
         """If memory was short when Ollama loaded the teacher, part of it runs on the processor, several times slower, and it stays there.
         So if there is room for all of it now, Ollama lets go of it, and loads it again for the next request."""
         try:
-            for m in self.teacher.loaded() if getattr(self.teacher, "is_local", False) else ():
-                missing = (m.get("size", 0) - m.get("size_vram", 0)) / 2 ** 30
-                if m["name"] == self.teacher.model and m["size"] and missing > .05 * m["size"] / 2 ** 30 and sum(g[1] - 1 for g in self.engine.gpus()) > 1.2 * missing + 1:
-                    self.p.log("  part of the teacher runs on the processor, which is slow; loading it again")
-                    self.teacher.unload(m["name"])
+            if getattr(self.teacher, "is_local", False) and self.cramped(self.teacher, self.teacher.model):
+                self.p.log("  part of the teacher runs on the processor, which is slow; loading it again")
+                self.teacher.unload(self.teacher.model)
         except (TeacherError, KeyError):
             pass
+
+    def cramped(self, server, name):
+        """Is part of this model on the processor although the graphics cards have room for it?"""
+        for m in server.loaded():
+            missing = (m.get("size", 0) - m.get("size_vram", 0)) / 2 ** 30
+            if m["name"] == name and missing > .01 * m.get("size", 0) / 2 ** 30:
+                return sum(g[1] - 1 for g in self.engine.gpus()) > 1.2 * missing + 1
+        return False
 
     def step(self, name, title, work):
         if self.p.done(name):
@@ -654,6 +660,10 @@ class Run:
             for m in before:
                 self.p.log(f"loading {m['name']} into Ollama again")
                 self.ollama.load(m["name"], m["context"], True)
+                if self.cramped(self.ollama, m["name"]):        # the training had only just let go of the card
+                    self.ollama.unload(m["name"])
+                    time.sleep(4)
+                    self.ollama.load(m["name"], m["context"], True)
         except Exception as error:   # the result matters more than this
             self.p.log(f"  couldn't: {error}")
 
