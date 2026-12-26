@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -17,12 +18,20 @@ def home():
     return Path.home() / ".local" / "share" / "local-decider"
 
 
-def write_json(path, value):
-    """Write to a side file and rename, so a reader never sees half a file."""
+def write_text(path, text):
+    """Write to a side file and rename, so a reader never sees half a file. The app and a run may save the same file at once, so each has its own side file."""
     path = Path(path)
-    side = path.with_name(path.name + ".part")
-    side.write_text(json.dumps(value, indent=1, ensure_ascii=False), encoding="utf-8")
-    system.patiently(lambda: os.replace(side, path))
+    side = path.with_name(f"{path.name}.{os.getpid()}-{threading.get_ident()}.part")
+    try:
+        side.write_text(text, encoding="utf-8")
+        system.patiently(lambda: os.replace(side, path))
+    except BaseException:
+        side.unlink(missing_ok=True)
+        raise
+
+
+def write_json(path, value):
+    write_text(path, json.dumps(value, indent=1, ensure_ascii=False))
 
 
 def read_json(path, default=None):
@@ -59,10 +68,7 @@ def read_lines(path):
 
 
 def write_jsonl(path, rows):
-    path = Path(path)
-    side = path.with_name(path.name + ".part")
-    side.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
-    system.patiently(lambda: os.replace(side, path))
+    write_text(path, "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
 
 
 def slug(text, limit=40):

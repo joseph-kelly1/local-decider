@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from local_decider import engine, jobs, machine, remote, system, timing, web
+from local_decider import engine, jobs, machine, remote, store, system, timing, web
 
 ROOT = Path(__file__).parent.parent
 
@@ -209,6 +209,24 @@ class App(unittest.TestCase):
 
 
 class Parts(unittest.TestCase):
+    def test_two_saves_of_one_file_at_once(self):
+        """The app pauses a job that is only just starting: both save job.json."""
+        with tempfile.TemporaryDirectory() as tmp:
+            file, others, replace = Path(tmp) / "job.json", [], os.replace
+
+            def replace_later(*names):      # the other one saves just before the first one is done
+                if not others:
+                    others.append(threading.Thread(target=store.write_json, args=(file, {"want": None})))
+                    others[0].start()
+                    others[0].join()
+                replace(*names)
+            with mock.patch("os.replace", replace_later):
+                store.write_json(file, {"want": "questions"})
+            self.assertEqual(store.read_json(file), {"want": "questions"})
+            with mock.patch("os.replace", side_effect=OSError), self.assertRaises(OSError):
+                store.write_json(file, {"want": None})
+            self.assertEqual((store.read_json(file), os.listdir(tmp)), ({"want": "questions"}, ["job.json"]))
+
     def test_an_ending_job_leaves_the_next_one_alone(self):
         with tempfile.TemporaryDirectory() as tmp:
             for pid, want in ((None, "train"), (os.getpid(), None)):
