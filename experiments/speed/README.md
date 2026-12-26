@@ -74,6 +74,8 @@ Before we had them, the same runs with the 26B teacher took 210 to 294 seconds. 
 - The exam's own collections were kept out of the search. The old complaints run with the search had used texts from the exam's collection, so its fair comparison is the run without the search.
 - One run took 580 seconds, because Ollama had put part of the teacher on the processor. It isn't in the averages. The app now notices this at the start and loads the teacher again. That is tested with a stand-in only.
 
+- **On our everyday Ollama** with the same settings and 32,768 tokens for each request, three runs on question types took 208, 186, 189 seconds and got 79.7, 68.6, 75.6% right. That is slower and a little less accurate than the runs in the tables. The last one includes about 17 seconds for loading the kept teacher again. The lowest score came from a run in which the search found real examples for only 4 of the 6 answers, so the teacher wrote them all.
+
 ## The scripts
 
 - `app.py` runs the app itself and scores the model on people's labels. `sprint.py` is the first trial of the whole idea, and `said.py` holds the three sentences.
