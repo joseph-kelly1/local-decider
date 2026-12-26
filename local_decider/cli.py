@@ -5,7 +5,7 @@ import sys
 import time
 
 from . import accounts, ask, engine, jobs, use
-from .run import MODES, Run, projects_dir, start
+from .run import MODES, PILE, Run, projects_dir, start
 from .store import read_json
 
 
@@ -23,16 +23,37 @@ def enough(text):
 
 
 def make(a):
-    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size, a.no_search, a.lead, **({"overrides": {"practice": a.examples}} if a.examples else {}))
+    folder = start(a.sentence, a.mode, a.name, a.teacher, 1 if a.seed is None else a.seed, a.always_train, a.size, a.no_search, a.lead, **({"overrides": {"practice": a.examples}} if a.examples else {}))
+    same_settings(folder, a)
     finish(folder, a)
+
+
+def same_settings(folder, a):
+    """Repeating a command continues its project, which keeps the settings it began with. So don't take others without a word."""
+    state = read_json(folder / "run.json")
+    typed = {"teacher": a.teacher, "lead": a.lead, "size": a.size, "seed": a.seed, "examples": a.examples, "no_search": a.no_search or None, "always_train": a.always_train or None}
+    saved = {**state, "examples": (state.get("overrides") or {}).get("practice", PILE if state["mode"] == "fast" else MODES[state["mode"]]["practice"])}
+    other = []
+    for k, want in typed.items():
+        has = saved.get(k)
+        if want is None or want == has or want in accounts.PROVIDERS and str(has).startswith(f"{want}:"):      # "claude" became "claude:opus"
+            continue
+        flag = "--" + k.replace("_", "-")
+        other.append(f"without {flag}" if want is True else f"with {flag} {has}" if has else f"with the usual {flag[2:]}")
+    if other:
+        raise SystemExit(f"{folder.name} already exists, {' and '.join(other)}. Continue it like that with: local-decider resume {folder.name}\nFor a new one with your settings, add another --name.")
 
 
 def finish(folder, a):
     print(f"Project: {folder}\nIf it stops, continue it with: local-decider resume {folder.name}")
     state = read_json(folder / "run.json")
-    here = "plan" not in state["done"] and sys.stdin.isatty() and sys.stdout.isatty() and not a.no_questions
+    kept = {k: getattr(a, k) or state.get(k) for k in ("ollama", "no_restore", "no_questions")}
+    here = "plan" not in state["done"] and sys.stdin.isatty() and sys.stdout.isatty() and not kept["no_questions"]
     print("I'll ask a few questions first. After that it needs nothing from you.\n" if here else "It needs nothing from you.\n")
-    Run(folder, a.ollama, not a.no_restore, answer=in_terminal if here else None).go()
+    run = Run(folder, kept["ollama"], not kept["no_restore"], answer=in_terminal if here else None)
+    run.p.state.update(kept)        # so that "resume" needs none of them again
+    run.p.save()
+    run.go()
     print("\n" + (folder / "scorecard.md").read_text(encoding="utf-8"))
     print(f'Try it: local-decider decide {folder.name} "some text"')
 
@@ -73,7 +94,10 @@ def decide(a):
     with use.Model(a.name, a.cpu) as model:
         for text in [a.text] if a.text is not None else (line.rstrip("\n") for line in sys.stdin):
             options = a.options
-            if model.changing and a.text is None and text.strip():
+            if a.text is None and not text.strip():     # still one line out for each line in, so that they can be matched
+                print(json.dumps({"model": a.name, "problem": "This line is empty."}), flush=True)
+                continue
+            if model.changing and a.text is None:
                 text, options = with_options(text)
             try:
                 answers = model.decide(text, options)
@@ -184,7 +208,7 @@ def main(words=None):
     p.add_argument("--lead", help="a stronger model that asks the questions, plans and checks the teacher's work (default: the teacher)")
     p.add_argument("--size", choices=engine.SIZES, help="large: more accurate. base: about four times faster without a graphics card. Default: large if this machine's graphics card can train it")
     p.add_argument("--no-search", action="store_true", help="don't look for real examples in public datasets; the teacher writes everything")
-    p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--seed", type=int, help="default: 1")
     p.add_argument("--always-train", action="store_true", help="train even if the untrained model is already good enough (fast mode always trains)")
     running(p)
     p.set_defaults(run=make)
