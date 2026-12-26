@@ -40,8 +40,9 @@ wandb/
 
 # Experiments: keep the scripts and write-ups only
 experiments/*/kev/
-experiments/*/data/
-experiments/*/out/
+experiments/*/data
+experiments/*/out
+experiments/*/runs
 *.log
 
 # Python
