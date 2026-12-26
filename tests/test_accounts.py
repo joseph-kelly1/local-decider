@@ -149,7 +149,7 @@ class AccountsTest(unittest.TestCase):
                 start = time.perf_counter()
                 with free:
                     began = time.perf_counter()
-                    time.sleep(.15)
+                    time.sleep(.1)
                     end = time.perf_counter()
                 with lock:
                     busy[0] -= 1
@@ -159,8 +159,8 @@ class AccountsTest(unittest.TestCase):
             busiest = []
             with mock.patch.object(teacher, "_call", server(slots, busiest)), mock.patch.object(teacher, "find_ollama", lambda address: "http://x"):
                 t = teacher.Ollama("m")
-                got = [r for _, r in teacher.ahead(t, lambda n: (t.ask("p", {}), n)[1], range(24))]
-            self.assertEqual((got, t.at_once, max(busiest), t.tokens, t.open), (list(range(24)), settled, first, 24, 0))
+                got = [r for _, r in teacher.ahead(t, lambda n: (t.ask("p", {}), n)[1], range(32))]
+            self.assertEqual((got, t.at_once, max(busiest), t.tokens, t.open), (list(range(32)), settled, first, 32, 0))
             self.assertLessEqual(max(busiest[-3:]), settled)
 
     def test_few_requests_are_wasted_at_the_end(self):

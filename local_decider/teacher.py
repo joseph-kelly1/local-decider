@@ -133,13 +133,13 @@ class Ollama(Server):
         self.tokens = self.open = 0
         self.lock, self.times = threading.Lock(), []
 
-    def paced(self, reply, sent, full):
+    def paced(self, reply, sent, busy):
         """Ollama works on as many requests at once as it was set to, usually one, and lets the others wait. Its replies give away how
         long that was: the time they don't account for. Send more if nothing waits and fewer if something does. One reply proves
         little, because reading another request in holds this one up too. Four together do: they came to 0.28 of the work or less
         when nothing waited, and to 0.56 or more when something did (experiments/parallel).
-        sent: how many were allowed when this one was sent. full: were that many under way?"""
-        if not full or sent != self.at_once or not reply.get("total_duration"):
+        sent: how many were allowed when this one was sent. busy: were more than half of that many under way?"""
+        if not busy or sent != self.at_once or not reply.get("total_duration"):
             return
         load, read, write = (reply.get(k) or 0 for k in ("load_duration", "prompt_eval_duration", "eval_duration"))
         self.times.append((reply["total_duration"] - load - read - write, read + write))
@@ -165,7 +165,7 @@ class Ollama(Server):
                 self.open -= 1
         with self.lock:
             self.tokens += reply.get("eval_count", 0)
-            self.paced(reply, sent, under_way >= sent > 1)
+            self.paced(reply, sent, under_way > sent / 2 >= 1)
         if reply.get("done_reason") == "length":
             raise TeacherError("the answer was cut off")
         try:
