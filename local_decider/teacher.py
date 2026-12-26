@@ -138,7 +138,9 @@ class Ollama(Server):
         self.at_once = max(self.at_once, min(MOST_AT_ONCE, read_json(home() / "at-once.json", {}).get(f"{self.url} {model}", 0)))
         self.tokens = self.open = 0
         self.lock, self.times = threading.Condition(), []
-        self.context = self.kept_context()
+        there = self.already_there()
+        self.context = max(CONTEXT, there.get("context_length", 0))     # another size makes Ollama load the model again
+        self.keep = -1 if there.get("expires_at", "") > "2100" else "10m"     # every request sets this anew, and would end what the user pinned
         # With other options than these Ollama loads the model again, which takes many seconds. So they stay the same, and are few
         self.loading = {"num_ctx": self.context, **({"draft_num_predict": 0} if self.drafts() else {})}
 
@@ -149,12 +151,12 @@ class Ollama(Server):
         except (TeacherError, AttributeError):
             return False
 
-    def kept_context(self):
-        """Another context size makes Ollama load the model again, so one that is there already keeps its own if that is enough."""
+    def already_there(self):
+        """What Ollama says about this model if it is loaded now."""
         try:
-            return next((m["context_length"] for m in self.loaded() if m["name"].split(":latest")[0] == self.model.split(":latest")[0] and m.get("context_length", 0) >= CONTEXT), CONTEXT)
+            return next((m for m in self.loaded() if m["name"].split(":latest")[0] == self.model.split(":latest")[0]), {})
         except (TeacherError, KeyError, TypeError):
-            return CONTEXT
+            return {}
 
     def paced(self, reply, sent, under_way):
         """Ollama works on as many requests at once as it was set to, usually one, and lets the others wait. Its replies give away how
@@ -190,7 +192,7 @@ class Ollama(Server):
             sent, under_way = self.at_once, self.open
         try:
             reply = _call(self.url, "/api/generate", {
-                "model": self.model, "prompt": prompt, "stream": False, "think": False, "keep_alive": "10m", **more,
+                "model": self.model, "prompt": prompt, "stream": False, "think": False, "keep_alive": self.keep, **more,
                 "options": {**self.loading, "temperature": temperature, "seed": seed, **options}}, timeout=900 * under_way)
         finally:
             with self.lock:
