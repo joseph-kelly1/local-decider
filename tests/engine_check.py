@@ -1,7 +1,7 @@
 """Checks on the real engine, without a graphics card. Not part of the ordinary tests: it needs the engine and the small model.
     local-decider setup; <engine's python> tests/engine_check.py [name of one check]
 Without a name it runs them all, several at once."""
-import functools, json, os, signal, subprocess, sys, tempfile, time
+import functools, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 HERE = Path(__file__).parent; sys.path.insert(0, str(HERE.parent)); os.environ["CUDA_VISIBLE_DEVICES"] = ""
 from local_decider import engine_worker as w      # noqa: E402
@@ -12,6 +12,26 @@ Q = {"q": {"ask": "What is it about?", "options": {"billing": "money", "delivery
 TEXTS = ["I was charged twice.", "Where is my parcel? It should have been here on Monday.", "I want to send these shoes back.", "Refund please"]
 ROWS = [{"text": t, "questions": {"q": {**Q["q"], "answer": a}}} for t, a in zip(TEXTS * 3, ["billing", "delivery", "returns", "billing"] * 3)]
 STARTED = []
+SAVED, USED = 3.0, 3.1      # GB of files a check keeps at most, and GB of memory it works with: the highest we measured
+AT_ONCE = max(1, CORES // int(os.environ["OMP_NUM_THREADS"]))
+
+
+def place(checks):
+    """The folder where this many checks at once keep their models. In memory if they fit: on a disk, saves of over 1 GB hold up
+    every other program that waits for a write. A temporary folder that the person chose comes first."""
+    usual, memory = tempfile.gettempdir(), "/dev/shm"
+    if any(os.environ.get(x) for x in ("TMPDIR", "TEMP", "TMP")) or not (os.path.isdir(memory) and os.access(memory, os.W_OK)): return usual
+    free = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) / 2**20
+    return memory if shutil.disk_usage(memory).free / 2**30 > checks * SAVED and free > checks * (SAVED + USED) else usual
+
+
+def tidy_when_stopped():
+    """Ends the script in a way that still removes its folders, which may be in memory. A second signal can't break that off."""
+    signals = [getattr(signal, s) for s in ("SIGTERM", "SIGINT", "SIGHUP") if hasattr(signal, s)]
+    def stop(*_):
+        for s in signals: signal.signal(s, signal.SIG_IGN)
+        sys.exit("stopped")
+    for s in signals: signal.signal(s, stop)
 
 
 def started(settings):
@@ -23,8 +43,8 @@ def in_a_folder(check):
     """Gives the check a folder that is gone afterwards, also when the check fails or is stopped. The models in it are up to 1.4 GB each."""
     @functools.wraps(check)
     def run():
-        signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
-        with tempfile.TemporaryDirectory() as d:
+        tidy_when_stopped()
+        with tempfile.TemporaryDirectory(prefix="engine-check-", dir=sys.argv[2] if sys.argv[2:] else place(1)) as d:
             try: check(Path(d))
             finally:
                 for p in STARTED: p.kill(); p.wait()       # a training that goes on would make its folder again
@@ -109,12 +129,12 @@ CHECKS = [stopped_training_ends_the_same, two_questions_are_both_learned, rotati
 
 
 def all_of_them():
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+    tidy_when_stopped(); folder = place(min(AT_ONCE, len(CHECKS)))
     waiting, running, failed = [c.__name__ for c in CHECKS], {}, []
     try:
         while waiting or running:
-            while waiting and len(running) < max(1, CORES // int(os.environ["OMP_NUM_THREADS"])):
-                name = waiting.pop(0); running[name] = subprocess.Popen([sys.executable, __file__, name])
+            while waiting and len(running) < AT_ONCE:
+                name = waiting.pop(0); running[name] = subprocess.Popen([sys.executable, __file__, name, folder])
             time.sleep(.2)
             for name in [n for n, p in running.items() if p.poll() is not None]:
                 if running.pop(name).returncode: failed.append(name); print("FAILED", name, flush=True)
