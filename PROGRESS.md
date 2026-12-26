@@ -2,6 +2,10 @@
 
 Newest first.
 
+## 2026-12-26
+
+- **Ollama can work 1.5 times faster if it gets 4 requests at once** ([details](experiments/parallel/README.md)). Gemma labels as well as before and needs 1.7 GB more graphics memory. With 2 at once it is 1.3 times faster. The app still sends one at a time, and Ollama has to be set to allow more.
+
 ## 2026-12-25
 
 - **Practice texts that look like the real ones matter most.** On question types ([details](experiments/rules/README.md)), one run each:
