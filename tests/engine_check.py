@@ -1,9 +1,12 @@
 """Checks on the real engine, without a graphics card. Not part of the ordinary tests: it needs the engine and the small model.
-    local-decider setup; <engine's python> tests/engine_check.py [name of one check]"""
+    local-decider setup; <engine's python> tests/engine_check.py [name of one check]
+Without a name it runs them all, several at once."""
 import functools, json, os, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 HERE = Path(__file__).parent; sys.path.insert(0, str(HERE.parent)); os.environ["CUDA_VISIBLE_DEVICES"] = ""
 from local_decider import engine_worker as w      # noqa: E402
+from local_decider.machine import usual_cores      # noqa: E402
+CORES = os.cpu_count() or 2; os.environ.setdefault("OMP_NUM_THREADS", str(usual_cores(CORES)))      # as in the app; PyTorch's own choice is every core
 A = {"model": "base", "device": "cpu", "epochs": 2, "rate": 3e-5, "seed": 1, "lean": False, "room": 512, "freeze": True, "cap_gb": 0, "most_options": 0, "save_every": 600}
 Q = {"q": {"ask": "What is it about?", "options": {"billing": "money", "delivery": "parcels", "returns": None}, "answer": "billing"}}
 TEXTS = ["I was charged twice.", "Where is my parcel? It should have been here on Monday.", "I want to send these shoes back.", "Refund please"]
@@ -102,5 +105,26 @@ def rotation_learns_and_can_be_stopped(d):
     assert all(abs(x - y) < .02 for a, b in zip(*got) for x, y in zip(a, b)), got
 
 
-for check in [globals()[sys.argv[1]]] if sys.argv[1:] else [parts_learn_the_same_as_the_whole, stopped_training_ends_the_same, long_text_is_an_error_and_no_text_comes_out, two_questions_are_both_learned, rotation_learns_and_can_be_stopped]:
-    start = time.time(); check(); print("ok", check.__name__, round(time.time() - start), "s", flush=True)
+CHECKS = [stopped_training_ends_the_same, two_questions_are_both_learned, rotation_learns_and_can_be_stopped, parts_learn_the_same_as_the_whole, long_text_is_an_error_and_no_text_comes_out]      # slowest first
+
+
+def all_of_them():
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit("stopped"))
+    waiting, running, failed = [c.__name__ for c in CHECKS], {}, []
+    try:
+        while waiting or running:
+            while waiting and len(running) < max(1, CORES // int(os.environ["OMP_NUM_THREADS"])):
+                name = waiting.pop(0); running[name] = subprocess.Popen([sys.executable, __file__, name])
+            time.sleep(.2)
+            for name in [n for n, p in running.items() if p.poll() is not None]:
+                if running.pop(name).returncode: failed.append(name); print("FAILED", name, flush=True)
+    finally:
+        for p in running.values(): p.terminate()       # so that each removes its folder
+        for p in running.values(): p.wait()
+    return failed
+
+
+if sys.argv[1:]:
+    start = time.time(); globals()[sys.argv[1]](); print("ok", sys.argv[1], round(time.time() - start), "s", flush=True)
+else:
+    sys.exit(bool(all_of_them()))
