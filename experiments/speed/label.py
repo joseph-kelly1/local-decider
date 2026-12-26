@@ -1,7 +1,7 @@
 """Cheaper ways to label, checked against people's labels. Called by server.sh with a temporary Ollama.
     python3 label.py <address> <requests at once> <sets> <ways> [teacher]
 ways: three (the app today), one, two (a third vote only when two differ), sure (one vote; the unsure ones once more), alone (one text per request, one letter back)"""
-import json, math, random, sys, time
+import json, math, random, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; EX = HERE.parent; sys.path[:0] = [str(EX.parent), str(EX / "rules")]
@@ -59,7 +59,7 @@ def votes(task, texts, seed, n=20):
 
 def brief(task, texts, seed, form, n=20):
     """The same request as votes(), but with a letter for each answer and as few signs around it as possible."""
-    q = task["questions"][0]; groups = list(examples.label_groups(texts, n)); out = [None] * len(texts); bad = []
+    q = task["questions"][0]; groups = list(examples.label_groups(texts, n)); out = [None] * len(texts)
     def ask(g):
         rng = random.Random(seed + g[0]); o = q["options"][:]; rng.shuffle(o); g = list(g); rng.shuffle(g); key = dict(zip(LETTERS, [x["name"] for x in o])); lines = "\n".join(f"[{i}] {' '.join(texts[t].split())}" for i, t in enumerate(g, 1))
         prompt = f"""Task: "{wish(task)}"
@@ -72,13 +72,11 @@ Answers:
         elif form == "keys":
             prompt += "Give the letter of the one best answer for each input number."; ks = [str(i) for i in range(1, len(g) + 1)]; a = json.loads(raw(prompt, {"type": "object", "properties": {k: {"type": "string", "enum": list(key)} for k in ks}, "required": ks}, most=2000)["response"]); a = [a[k] for k in ks]
         elif form == "named":
-            import re
-            names = {x["name"].lower(): x["name"] for x in o}; prompt = prompt.replace("Answers:\n" + "\n".join(f"{l}. " for l in ""), "Answers:\n"); prompt = re.sub(r"(?m)^[A-Za-z]\. (?=.*: )", "- ", prompt, count=len(o))
+            names = {x["name"].lower(): x["name"] for x in o}; prompt = re.sub(r"(?m)^[A-Za-z]\. (?=.*: )", "- ", prompt, count=len(o))
             prompt += f"For each input write one line with its number and the name of the one best answer, like this:\n1 {o[1]['name']}\n2 {o[0]['name']}\nWrite nothing else. Stop after input {len(g)}."; m = dict(re.findall(r"^\W*(\d+)\W+(.+?)\W*$", raw(prompt, most=14 * len(g))["response"], re.M)); a = [names.get(m.get(str(i), "").lower()) for i in range(1, len(g) + 1)]
             for t, x in zip(g, a): out[t] = x
             return
         else:
-            import re
             prompt += f"For each input write one line with its number and the letter of the one best answer, like this:\n1 {LETTERS[1]}\n2 {LETTERS[0]}\nWrite nothing else. Stop after input {len(g)}."; m = dict(re.findall(r"^\W*(\d+)\W+([A-Za-z])\b", raw(prompt, most=12 * len(g))["response"], re.M)); a = [m.get(str(i)) for i in range(1, len(g) + 1)]
         for t, x in zip(g, a): out[t] = key.get(x)
     with ThreadPoolExecutor(at_once) as pool: list(pool.map(ask, groups))

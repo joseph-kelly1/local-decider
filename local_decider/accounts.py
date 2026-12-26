@@ -97,7 +97,7 @@ class SignIn:
 
     def __init__(self, provider, here=True):
         """here: the browser is on this computer, so the provider's page can send its answer straight back."""
-        self.provider, self.here, self.process, self._code = provider, here, None, None
+        self.provider, self.here, self.process = provider, here, None
         self.state = {"phase": "starting", "url": None, "code": None, "wants_code": False, "message": ""}
         self.thread = threading.Thread(target=self._go, daemon=True)
         self.thread.start()

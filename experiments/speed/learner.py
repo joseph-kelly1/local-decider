@@ -4,7 +4,6 @@ import json, sys, time
 from pathlib import Path
 HERE = Path(__file__).parent; sys.path[:0] = [str(HERE.parents[1] / "local_decider"), str(HERE)]
 import random, torch, engine_worker as w, rotate as r
-from collections import Counter
 say = lambda **x: print(json.dumps({"at": round(time.time(), 1), **x}), flush=True)
 m = w.Model("large", "cuda")
 for x in m.net.modules():

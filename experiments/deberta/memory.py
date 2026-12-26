@@ -1,6 +1,6 @@
 """The smallest GPU memory that can train: three steps on short texts and on the longest allowed, with the card's memory capped.
     . ../m1/env.sh; python3 memory.py <gpu> <model:lean:cap> ...        several share the card, as long as they fit together"""
-import json, os, shutil, subprocess, sys, tempfile
+import json, shutil, subprocess, sys, tempfile
 from pathlib import Path
 from local_decider import engine
 from local_decider.store import read_json, write_jsonl

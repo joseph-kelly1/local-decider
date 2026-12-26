@@ -1,7 +1,7 @@
 """Does asking about close calls give a better plan? A stand-in person answers from people's labels in the "look" half; the teacher then follows
 the new plan on the "held" half. . ../m1/env.sh; python3 whole.py <complaints or asks> <none, imagined or real> <seed>
 none: no questions. imagined: the close calls the teacher makes up from the sentence. real: those find_close.py found in real texts."""
-import json, sys, time
+import sys, time
 from collections import Counter
 from pathlib import Path
 from local_decider import ask, examples, plan, teacher

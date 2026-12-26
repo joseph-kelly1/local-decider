@@ -73,7 +73,7 @@ class Joint(nn.Module):
         got = [self.ids(r, o, most) for r, o in zip(batch, orders)]; dev = next(self.parameters()).device
         seqs = [s for g, _ in got for s in g] if self.kind[:3] == "nli" else [g for g, _ in got]
         L = max(map(len, seqs)); x = torch.tensor([s + [self.tok.pad_token_id] * (L - len(s)) for s in seqs], device=dev); m = torch.tensor([[1] * len(s) + [0] * (L - len(s)) for s in seqs], device=dev)
-        most_o = max(map(len, orders)); out = []
+        out = []
         if self.kind[:3] == "nli":
             z = self.enc(input_ids=x, attention_mask=m).logits.float(); z = z[:, self.yes] - z[:, 1 - self.yes]; n = 0
             for o in orders: out.append(z[n:n + len(o)]); n += len(o)
@@ -86,7 +86,7 @@ class Joint(nn.Module):
 
 
 def answers(model, rs, a):
-    model.eval(); out = []; byl = sorted(range(len(rs)), key=lambda i: len(rs[i]["text"])); got = {}
+    model.eval(); byl = sorted(range(len(rs)), key=lambda i: len(rs[i]["text"])); got = {}
     with torch.no_grad(), torch.autocast("cuda", torch.float16):
         for i in range(0, len(rs), a["score_batch"]):
             part = byl[i:i + a["score_batch"]]
@@ -117,7 +117,7 @@ def kev(name, gpu, tune, exam):
     """The engine in use today, with the settings the app uses."""
     from local_decider import engine
     from local_decider.store import read_json
-    D = HERE / "data"; start = time.time(); paths = []
+    D = HERE / "data"; start = time.time()
     base, _, part = name.partition("-"); P = PROJECTS / f"final-{base}"; M = D / f"kev-{name}"
     where = (EX / "m2/data/ceiling" / f"{part}.jsonl", EX / "m2/data/ceiling/dev.jsonl", EX / "m2/data/ceiling/exam300.jsonl") if base == "cosmos" else (D / f"{name}.jsonl", P / "tuning.jsonl", P / f"human_{base}.jsonl")
     engine.train(where[0], M, gpu, 16, 2, 6e-5, 1, D / f"kev-{name}.log", lambda m: None); took = round(time.time() - start)

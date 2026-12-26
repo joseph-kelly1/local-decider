@@ -1,9 +1,9 @@
 """How far does the small model get on question types with practice questions from people (TREC), labelled by people? None is in the "held" half.
     . ../m1/env.sh; python3 ceiling.py <examples> <gpu>"""
-import json, random, re, sys
+import random, re, sys
 from pathlib import Path
 from local_decider import engine, examples
-from local_decider.store import append_line, read_json, write_json, write_jsonl
+from local_decider.store import read_json, write_json, write_jsonl
 from split import F, load, split
 KIND = {"HUM": "person", "LOC": "place", "NUM": "number", "DESC": "description", "ABBR": "abbreviation", "ENTY": "thing"}
 def joined(t):

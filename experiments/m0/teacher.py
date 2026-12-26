@@ -1,8 +1,8 @@
 """Hands-off teacher: plan -> write -> blind relabel. Never reads the exam except in `exam`, which only scores the teacher.
 TEACHER=claude-opus-5-6 DATA=data/opus uses the signed-in Claude Code program instead of Ollama and keeps its files apart."""
-import subprocess,json,random,time,sys,os,re,collections,tempfile,threading
+import subprocess,json,random,time,sys,os,tempfile,threading
 from concurrent.futures import ThreadPoolExecutor
-from prep import C,name,INS,rec
+from prep import C,name
 M=os.environ.get('TEACHER','gemma4:26b-a4b'); D=os.environ.get('DATA','data'); CLAUDE=M.startswith('claude'); EMPTY=tempfile.mkdtemp(); GATE=threading.Semaphore(8); ENV={k:v for k,v in os.environ.items() if not k.startswith('CLAUDE') or k=='CLAUDE_CONFIG_DIR'}
 many=lambda f,xs:list(ThreadPoolExecutor(8 if CLAUDE else 1).map(f,xs))
 SENT='Sort messages from bank customers by what they want help with.'

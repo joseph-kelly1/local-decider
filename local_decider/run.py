@@ -1,5 +1,4 @@
 """The whole run, from sentence to scorecard. Every step saves its result, so the same command continues a stopped run."""
-import json
 import random
 import time
 
@@ -256,7 +255,7 @@ class Run:
 
     def look_for_real(self):
         """Real examples from open datasets. The first answer of the teacher sorts them, so that every possible answer gets its
-        share and texts that have nothing to do with the task are dropped. Real examples then go into all three sets."""
+        share and texts that have nothing to do with the task are dropped. Real examples then go into every set of examples."""
         p, task, seed, s = self.p, self.task, self.seed("plan") + 700, self.settings
         if p.state.get("no_search"):
             return {"found": 0}
@@ -517,6 +516,8 @@ class Run:
         """A graphics card with enough room, made free if need be. only: this one."""
         more = {} if only is None else {"cards": lambda: [g for g in self.engine.gpus() if g[0] == only]}
         found = self.engine.free_gpu(self.ollama if self._teacher or hasattr(self.engine, "setup") else None, self.p.log, self.size, scoring=scoring, **more)
+        if not found and not scoring:
+            self.p.log("  there is no graphics card that can do this, so the processor does it; expect it to take a while")
         return found if found else (None, 0)
 
     def records(self, name, short=False):
@@ -549,8 +550,6 @@ class Run:
 
     def train(self):
         gpu, free = self.gpu()
-        if gpu is None:
-            self.p.log("  there is no graphics card that can do this, so the processor does it; expect it to take a while")
         self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, self.size, self.engine.epochs(len(self.rows("practice"))), self.p.state["seed"], self.p.path("engine.log"), self.p.log, self.telling("practised", .97),
                           after=self.trained_pairs("tuning") + self.trained_pairs("exam"))
         right = report.share(self.judge("trained", "tuning"))
@@ -575,9 +574,6 @@ class Run:
         """Practice and exam in one: see `fast`. A third of the pile then settles the confidence, the rest is the exam."""
         p, rows, ready = self.p, self.rows("practice"), self.loading and self.loading[1].thread.is_alive()
         gpu, free = self.gpu(only=self.loading[0]) if ready else self.gpu()
-        if gpu is None:
-            p.log("  there is no graphics card that can do this, so the processor does it; expect it to take a while")
-        forms = ["pile"] + (["pile.short"] if examples.can_be_short(self.task) else [])
         whole = [examples.record(self.task, r["text"], r["answers"]) for r in rows]
         write_jsonl(p.path("pile.jsonl"), whole)
         write_jsonl(p.path("pile.short.jsonl"), [examples.shorten(r) for r in whole])
@@ -589,7 +585,7 @@ class Run:
         order = random.Random(p.state["seed"]).sample(range(len(rows)), len(rows))
         for name, which in (("tuning", order[:len(rows) // 3]), ("exam", order[len(rows) // 3:])):
             write_jsonl(p.path(f"{name}.rows.jsonl"), [rows[i] for i in which])
-            for source, target in [("pile.untrained", "untrained"), ("pile.trained", "trained")] + ([("pile.short.trained", "short")] if len(forms) > 1 else []):
+            for source, target in [("pile.untrained", "untrained"), ("pile.trained", "trained")] + ([("pile.short.trained", "short")] if examples.can_be_short(self.task) else []):
                 got = read_json(p.path(f"{source}.json"))
                 write_json(p.path(f"{name}.{target}.json"), {**got, "rows": [got["rows"][i] for i in which]})
         right = report.share(self.judge("trained", "tuning"))

@@ -1,6 +1,6 @@
 """Prepare human-labelled sets that Kev's model card doesn't list as training data. They are only ever used to check
 finished models. Downloads (see README) go in data/. Each output line is {"text", "label"}."""
-import csv, io, json, random, sys, tarfile, zipfile
+import csv, io, json, random, tarfile, zipfile
 from pathlib import Path
 D = Path(__file__).parent / "data"
 R = random.Random(0)

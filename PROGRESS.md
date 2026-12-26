@@ -4,6 +4,13 @@ Newest first.
 
 ## 2026-12-26
 
+- **Looked through all the code for faults and leftovers.** There were few leftovers, and most are gone. The faults that mattered, now fixed:
+  - **Training on another computer:** if it finished while the app was closed or had no contact, continuing trained everything again. If the connection was away for a moment, the app took that for "no graphics card" and trained on the processor.
+  - A stopped training in the older modes couldn't continue if the free graphics memory had changed a lot. Checked on the processor only.
+  - One slow dataset made the search give up on all the others.
+  - A company name at the start of a sentence, or one with a hyphen, could be used as a search word.
+  - Another user of the same computer could get the link to the app, with the key in it, by waiting at the app's port. The app now checks who answers there first.
+  - The teacher's download showed no progress, and the time left was 45 seconds too long.
 - **A run takes about 3 minutes instead of 13 to 30** ([details](experiments/speed/README.md)), with the same accuracy when the 26B Gemma teaches. With `--examples 300` it takes about 2, which is 11.7 times faster over three tasks. One pile of examples now serves as practice and exam in turns, half of DeBERTa stays fixed, and Ollama gets many plain requests at once. It is the default (`--mode fast`).
   - **95% on every task is still out of reach.** Question types get 79% with Gemma and 91% with Opus 5.6, comments about 90%, complaints 67%. The teacher's plan and labels are the limit.
   - **A 4B teacher works too:** level on comments, 3 to 5 points behind on the other two.

@@ -122,9 +122,8 @@ class FakeEngine:
                 rows.append(scores)
             Path(target).write_text(json.dumps({"rows": rows, "ms_each": 1.0}))
 
-    def train(self, data, out, gpu, free, size, *rest, before=(), after=(), held=()):
+    def train(self, data, out, gpu, free, size, *rest, after=(), held=()):
         self.trained_times += 1
-        self.score(size, before, gpu, None)
         out.mkdir(exist_ok=True)
         self.score(out, after, gpu, None)
         self.score(size, [(a, b) for a, b, _ in held], gpu, None)

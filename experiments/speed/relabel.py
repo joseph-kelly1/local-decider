@@ -1,5 +1,5 @@
 """The same practice texts with another teacher's labels. python3 relabel.py <teacher> <sets>     writes data/relabel/<set>.jsonl"""
-import json, sys, time
+import sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; EX = HERE.parent; sys.path[:0] = [str(EX.parent)]
 from local_decider import examples, teacher

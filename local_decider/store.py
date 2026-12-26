@@ -73,8 +73,7 @@ def slug(text, limit=40):
 class Project:
     def __init__(self, folder):
         self.dir = Path(folder)
-        self.dir.mkdir(parents=True, exist_ok=True)
-        self.state = read_json(self.dir / "run.json", {"done": {}})
+        self.state = read_json(self.dir / "run.json")
         self.now, self.part, self._told = {}, 0.0, 0.0
 
     def path(self, name):

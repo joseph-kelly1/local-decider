@@ -1,4 +1,5 @@
 """The teacher: a larger model that plans, writes and labels. This file talks to Ollama; accounts.py to a person's AI account."""
+import http.client
 import ipaddress
 import json
 import os
@@ -47,7 +48,7 @@ def _call(url, path, body=None, timeout=900):
             return json.loads(response.read())
     except urllib.error.HTTPError as error:
         raise TeacherError(f"Ollama answered {error.code}: {error.read()[:300].decode(errors='replace')}") from None
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, http.client.HTTPException) as error:
         raise Unreachable(f"Ollama request failed: {error!r}") from None
 
 
@@ -76,21 +77,19 @@ def _normal(address):
 
 def find_ollama(address=None):
     given = address or os.environ.get("OLLAMA_HOST")
-    tries = [_normal(given)] if given else ["http://127.0.0.1:11434"]
-    for url in tries:
+    first = _normal(given) if given else "http://127.0.0.1:11434"
+
+    def places():
+        yield first
+        if not given:
+            yield from _container_addresses()
+    for url in places():
         try:
             _call(url, "/api/version", timeout=5)
             return url
         except TeacherError:
             pass
-    if not given:
-        for url in _container_addresses():
-            try:
-                _call(url, "/api/version", timeout=5)
-                return url
-            except TeacherError:
-                pass
-    raise SystemExit(f"Can't reach Ollama at {tries[0]}. Start it, or pass its address with --ollama.")
+    raise SystemExit(f"Can't reach Ollama at {first}. Start it, or pass its address with --ollama.")
 
 
 class Server:

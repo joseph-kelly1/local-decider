@@ -15,10 +15,10 @@ STEPS = {
     "score untrained": ("Testing the model before training", "Tested the model before training", "train", 25),
     "practice": ("Writing practice examples", "Wrote practice examples", "write", 330),
     "train": ("Training the model", "Trained the model", "train", 300),
-    "exam": ("Taking the final exam", "Took the final exam", "train", 45),
+    "exam": ("Taking the final exam", "Took the final exam", "train", 1),
 }
 TEACHER = ("plan", "real examples", "tuning", "check helper", "clarify", "exam set", "practice")
-FAST = {"plan": 20, "real examples": 25, "practice": 40, "train": 35}      # fast mode has only these, and one set of examples
+FAST = {"plan": 20, "real examples": 25, "practice": 40, "train": 35}      # what takes another time in fast mode, which has one set of examples
 FULL = {"real examples": 2, "exam set": 1.6, "practice": 4, "train": 2}       # full mode has more examples
 
 

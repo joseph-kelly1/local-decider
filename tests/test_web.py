@@ -6,12 +6,14 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from local_decider import engine, jobs, machine, remote, system, timing
+from local_decider import engine, jobs, machine, remote, system, timing, web
 
 ROOT = Path(__file__).parent.parent
 
@@ -95,6 +97,37 @@ class App(unittest.TestCase):
         self.assertEqual(self.raw("POST", "/api/settings", "{}", Content_Type="application/json")[0], 403)
         if not system.WINDOWS:      # there the folder already belongs to this person alone
             self.assertEqual((self.home / "web-key").stat().st_mode & 0o77, 0)
+
+    def test_the_link_goes_only_to_our_own_app(self):
+        real = self.port
+
+        class Trap(BaseHTTPRequestHandler):     # another user's program at the port before ours, that asks our app for the right words
+            def do_GET(self):
+                c = http.client.HTTPConnection("127.0.0.1", real, timeout=10)
+                c.request("GET", self.path)
+                said = c.getresponse().read()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(said)
+
+            def log_message(self, *_):
+                pass
+        trap = HTTPServer(("127.0.0.1", 0), Trap)
+        self.addCleanup(trap.server_close)
+        self.addCleanup(trap.shutdown)
+        threading.Thread(target=trap.serve_forever, daemon=True).start()
+        with mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": str(self.home)}):
+            self.assertEqual(web.already_open([real]), real)
+            self.assertIsNone(web.already_open([trap.server_port]))
+            self.assertEqual(web.already_open([trap.server_port, real]), real)
+        with tempfile.TemporaryDirectory() as other, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": other}):
+            self.assertIsNone(web.already_open([real]))     # open, but it belongs to somebody else
+
+    def test_a_download_says_where_it_goes(self):
+        with mock.patch.object(web, "settings", lambda: {"remote": "sam@pc"}), mock.patch.object(web.threading, "Thread"), mock.patch.dict(web._pull, clear=True):
+            self.assertIs(web.pull({"model": "m", "there": False})["there"], False)     # the page compares it with true and false
+            web._pull.clear()
+            self.assertIs(web.pull({"model": "m", "there": True})["there"], True)
 
     def test_from_sentence_to_answer(self):
         name = self.begin()
@@ -185,7 +218,6 @@ class Parts(unittest.TestCase):
 
     def test_looks_at_this_computer(self):
         found = machine.look(tempfile.gettempdir())
-        print(found)
         self.assertTrue(found["memory"] > 1 and 0 < found["memory_free"] <= found["memory"] and found["cores"] and found["cpu"] and found["disk_free"] > 0, found)
 
     def test_ssh_gets_the_password_from_the_helper(self):

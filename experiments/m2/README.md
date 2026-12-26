@@ -46,6 +46,8 @@ Real questions labelled by Gemma did close much of the gap: 58.2% with 300 and 6
 
 ## Run it
 
+These scripts belong to an older version of the app and don't run with today's. Check out commit `efeb081` first (2026-12-25, before DeBERTa replaced Kev).
+
 Download `valid.csv` and `train.csv` from Cosmos QA's `data` folder to `data/cosmos.csv` and `data/cosmos_train.csv`.
 
 | File | What it does |

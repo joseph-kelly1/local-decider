@@ -1,4 +1,4 @@
-import json,sys,math,random,collections
+import json,sys,math,random
 def load(d,exam='data/exam.json'):
     E=json.load(open(exam)); P=[json.loads(l) for l in open(f'{d}/predictions.jsonl')]; P.sort(key=lambda r:int(r['id'].split('/')[1])); assert len(P)==len(E)
     return [(p['prediction']['probabilities']['topic'],y,t) for p,(t,y) in zip(P,E)]

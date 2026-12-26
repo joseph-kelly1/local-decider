@@ -2,6 +2,7 @@
 
 Everything there lives in one folder, ~/.cache/local-decider. A training goes on when the connection drops: it is started on its
 own, writes a log, and this side only looks at that log. The finished model is copied back and the project's files there are removed."""
+import hashlib
 import json
 import os
 import re
@@ -17,7 +18,7 @@ import time
 from pathlib import Path
 
 from . import engine, machine, system
-from .engine import PACKAGES, SIZES, EngineError, OutOfMemory
+from .engine import PACKAGES, SIZES, EngineError
 from .store import home
 
 HOME = ".cache/local-decider"       # inside the other computer's home folder
@@ -69,7 +70,7 @@ class Remote:
 
     def __init__(self, host, project="check"):
         self.host, self.port = address(host)
-        self.work, self._sockets, self._tunnel, self._python = f"{HOME}/work/{project}", tempfile.mkdtemp(prefix="ld-", dir=None if system.WINDOWS else "/tmp"), None, None       # a short path: ssh allows about 100 characters
+        self.work, self._sockets, self._tunnel = f"{HOME}/work/{project}", tempfile.mkdtemp(prefix="ld-", dir=None if system.WINDOWS else "/tmp"), None       # a short path: ssh allows about 100 characters
         self.common = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "StrictHostKeyChecking=accept-new",
                        *([] if system.WINDOWS else ["-o", "ControlMaster=auto", "-o", f"ControlPath={self._sockets}/%C", "-o", "ControlPersist=60"]), *(["-p", self.port] if self.port else [])]
         if (home() / "login-key").exists():
@@ -222,7 +223,7 @@ for a in 127.0.0.1 $in_docker; do curl -sf -m 5 -o /dev/null http://$a:11434/api
     def setup(self, log=print):
         if self.installed():
             return
-        gpu = bool(self.gpus())
+        gpu = bool(self.cards())
         log(f"installing the training program on {self.host} (once; {'about 7 GB' if gpu else 'about 1 GB'})")
         folder = self.python.replace("/bin/python", "")
         plain = "" if gpu else " $(test $(uname) = Linux && echo --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match)"
@@ -235,17 +236,24 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
 
     def gpus(self):
         try:
-            out = self.sh("nvidia-smi --query-gpu=index,memory.free,utilization.gpu,memory.total --format=csv,noheader,nounits 2>/dev/null || true")
+            return self._cards()
         except Lost:
             return []
+
+    def cards(self):
+        """The same for a decision that lasts: no contact doesn't mean no graphics card, so wait for it."""
+        return self.patiently(self._cards)
+
+    def _cards(self):
+        out = self.sh("nvidia-smi --query-gpu=index,memory.free,utilization.gpu,memory.total --format=csv,noheader,nounits 2>/dev/null || true")
         rows = [[int(re.sub(r"\D", "", x) or 0) for x in line.split(",")] for line in out.splitlines() if line.count(",") == 3]
         return sorted(((i, free / 1024, busy, total / 1024) for i, free, busy, total in rows), key=lambda g: -g[1])
 
     def best_size(self):
-        return engine.best_size(self.gpus)
+        return engine.best_size(self.cards)
 
     def free_gpu(self, teacher, log, size, scoring=False):
-        return engine.free_gpu(teacher if self._tunnel else None, log, size, cards=self.gpus, scoring=scoring)       # an Ollama here holds no memory over there
+        return engine.free_gpu(teacher if self._tunnel else None, log, size, cards=self.cards, scoring=scoring)       # an Ollama here holds no memory over there
 
     def score(self, model, pairs, gpu, logfile):
         there = str(model)
@@ -254,9 +262,9 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
             if not self.patiently(lambda: self.sh(f"test -e ~/{there}/decider.json && echo yes || true")).strip():
                 self.push(model, there)
             there = f"$HOME/{there}"
-        self.files([a for a, _ in pairs])
+        sent = self.files([a for a, _ in pairs])
         names = " ".join(f"$HOME/{self.work}/{Path(x).name}" for pair in pairs for x in pair)
-        self.job(f"score {there} {'cpu' if gpu is None else 'cuda'} {names}", gpu, logfile)
+        self.job(f"score {there} {'cpu' if gpu is None else 'cuda'} {names}", gpu, logfile, (sent, there, names))
         self.fetch_scores(pairs)
 
     def fetch_scores(self, pairs):
@@ -265,27 +273,32 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
             json.loads(text)
             Path(out).write_text(text, encoding="utf-8")
 
-    def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None, before=(), after=(), held=()):
-        self.files([data, *[a for a, *_ in (*before, *after, *held)]])
+    def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None, after=(), held=()):
+        sent = self.files([data, *[a for a, *_ in (*after, *held)]])
         there = lambda pairs: [[f"HERE/{Path(x).name}" for x in pair] for pair in pairs]
-        said = engine.settings(f"HERE/{data.name}", f"HERE/{out.name}.part", gpu, free, size, rounds, seed, there(before), there(after), there(held))
+        said = engine.settings(f"HERE/{data.name}", f"HERE/{out.name}.part", gpu, free, size, rounds, seed, there(after), there(held))
         said = json.dumps(said).replace("HERE/", f"$HOME/{self.work}/").replace('"', '\\"')
-        self.job(f'train "{said}"', gpu, logfile, engine.progress(log, on_step), f"rm -rf {out.name} && mv {out.name}.part {out.name}")
+        self.job(f'train "{said}"', gpu, logfile, (sent, data.name, out.name, size, rounds, seed, there(after), there(held)), engine.progress(log, on_step), f"rm -rf {out.name} && mv {out.name}.part {out.name}")
         log("  copying the model back")
         self.pull(f"{self.work}/{out.name}", out)
-        self.fetch_scores([*before, *after, *((a, x) for a, *out in held for x in out)])
+        self.fetch_scores([*after, *((a, x) for a, *out in held for x in out)])
 
     def files(self, paths):
+        """Copy the worker and these files there. Returns what was in them, as one short code."""
         self.patiently(lambda: self.sh(f"mkdir -p ~/{self.work}"))
-        for p in [Path(engine.WORKER), *map(Path, paths)]:
+        paths = [Path(engine.WORKER), *map(Path, paths)]
+        for p in paths:
             self.patiently(lambda: self.sh(f"cat > ~/{self.work}/{shlex.quote(p.name)}", p.read_bytes(), 600))
+        return hashlib.sha256(b"".join(hashlib.sha256(p.read_bytes()).digest() for p in paths)).hexdigest()
 
-    def job(self, words, gpu, logfile, on_line=lambda line: None, then=""):
-        """Start the worker there and follow its log until it ends. If the same job is already running there, only follow it."""
+    def job(self, words, gpu, logfile, what, on_line=lambda line: None, then=""):
+        """Start the worker there and follow its log until it ends. If the same job is already running there, only follow it.
+        what: all that decides the result. If the last job there had the same and finished while we had no contact, its result is used."""
+        mark = "# " + hashlib.sha256(json.dumps(what).encode()).hexdigest()
         env = " ".join([f"CUDA_VISIBLE_DEVICES={'' if gpu is None else gpu}", "CUDA_DEVICE_ORDER=PCI_BUS_ID", "PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True", "TOKENIZERS_PARALLELISM=false", "PYTHONUNBUFFERED=1", f"HF_HOME=$HOME/{HOME}/models",
                         *([f"OMP_NUM_THREADS={engine.LIMITS['cores'] or '$(n=$(( ($(getconf _NPROCESSORS_ONLN) + 1) / 2 )); echo $(( n > 8 ? 8 : n )))'}"] if gpu is None else [])])
-        script = f"cd ~/{self.work} || exit 1\necho $$ > pid\n{env} {self.python} engine_worker.py {words} > log 2>&1 & child=$!\ntrap 'kill -TERM $child' TERM\nwait $child; code=$?\nwhile kill -0 $child 2>/dev/null; do wait $child; code=$?; done\n" + (f"if [ $code = 0 ]; then {then}; code=$?; fi\n" if then else "") + "echo $code > code\n"
-        same = self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill -0 $(cat pid 2>/dev/null) 2>/dev/null && cmp -s - job.sh && echo yes || true", script.encode())).strip() == "yes"
+        script = f"{mark}\ncd ~/{self.work} || exit 1\necho $$ > pid\n{env} {self.python} engine_worker.py {words} > log 2>&1 & child=$!\ntrap 'kill -TERM $child' TERM\nwait $child; code=$?\nwhile kill -0 $child 2>/dev/null; do wait $child; code=$?; done\n" + (f"if [ $code = 0 ]; then {then}; code=$?; fi\n" if then else "") + "echo $code > code\n"
+        same = self.patiently(lambda: self.sh(f"cd ~/{self.work}; if test -e code; then test \"$(cat code)\" = 0 && grep -qxF '{mark}' job.sh; else kill -0 $(cat pid 2>/dev/null) 2>/dev/null && cmp -s - job.sh; fi && echo yes || true", script.encode())).strip() == "yes"
         if not same:
             self.patiently(lambda: self.sh(f"cd ~/{self.work}; kill $(cat pid 2>/dev/null) 2>/dev/null && sleep 5; rm -f code log pid; cat > job.sh; (trap '' HUP; exec $(command -v setsid) sh job.sh > job.out 2>&1 < /dev/null &)", script.encode()))
         seen, tail = 0, []
@@ -318,7 +331,7 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
             return
         text = "\n".join(tail)
         if "out of memory" in text.lower():
-            raise OutOfMemory("out of GPU memory")
+            raise EngineError("out of GPU memory")
         reason = [line.strip() for line in tail if line.strip()] or self.sh(f"tail -n 3 ~/{self.work}/job.out 2>/dev/null || true").split("\n")[:-1]
         raise EngineError(f"{reason[-1][:300] if any(reason) else 'the training on ' + self.host + ' stopped'} (details in {logfile})")
 

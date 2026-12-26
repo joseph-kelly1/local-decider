@@ -35,7 +35,6 @@ const good = text => `<span class="ok">✓ ${esc(text)}</span>`;
 const picked = () => $('.opt[aria-checked="true"]')?.dataset.id;
 
 function draw(part, step, html, back) {
-  document.body.dataset.page = part;
   $(".in").className = "in";
   $(".in").innerHTML = html;
   $(".where").textContent = part;
@@ -217,7 +216,7 @@ async function connect(id) {
       const small = phase === "checking" ? "Checking." : phase === "starting" ? "Getting the page ready." : phase === "waiting" ? s.wants_code ? "Open the page, sign in, then paste the code it shows you." : s.code ? "Open the page and type this code there." : "It opens in a new tab. This page continues by itself." : "";
       html = `<ol class="steps">${line("done", `${c.name}'s program is installed`)}${line(phase && phase !== "failed" ? "now" : "", `Sign in on ${c.name}'s page`, small)}</ol>${phase === "waiting" && s.code ? `<p class="code">${esc(s.code)}</p>` : ""}${note}` +
         (phase === "waiting" && s.wants_code ? `<label for="code">The code from ${esc(c.name)}'s page</label><div class="try"><input class="text" id="code" autocomplete="off" spellcheck="false"><button class="btn" id="give">Use it</button></div>` : "");
-      main = phase === "waiting" ? "" : phase === "starting" || phase === "checking" ? "" : "Sign in";
+      main = ["waiting", "starting", "checking"].includes(phase) ? "" : "Sign in";
       link = elsewhere ? "My browser is on this computer" : "My browser is on another computer";
     }
     draw("Teacher", 2, heading(`Connect ${c.name}`, `You sign in on ${c.name}'s own page. This app never sees your password.`) + html + `<p class="bad" role="alert" hidden></p><div class="go">${phase === "waiting" && !c.signed_in ? `<a class="btn main" target="_blank" rel="noopener noreferrer" href="${esc(/^https:\/\//.test(s.url) ? s.url : "")}">Open ${esc(c.name)}'s sign-in page</a>` : main ? `<button class="btn main">${esc(main)}</button>` : ""}${link ? `<button class="link">${esc(link)}</button>` : ""}</div>`, back);
@@ -259,7 +258,7 @@ async function available() {
   return { found, cheap, strong: strong === cheap ? null : strong, single: (free.find(m => m.good) || paid.find(m => m.role === "lead") || free[0] || paid[0])?.id, settings: { ...s, teacher: usable(s.teacher) ? s.teacher : null, lead: usable(s.lead) ? s.lead : null } };
 }
 const cost = (id, requests) => isAccount(id) ? `about ${requests} requests from your plan` : "free";
-const save = (a, one, two) => ask("settings", { teacher: one, lead: two || null, ollama_there: !!a.found.find(m => m.id === one || m.id === two)?.there || !!a.found.find(m => m.there) });
+const save = (a, one, two) => ask("settings", { teacher: one, lead: two || null, ollama_there: a.found.some(m => m.there) });
 
 async function team() {
   draw("Teacher", 2, heading("One AI or two?") + waiting("One moment."), "teacher");
@@ -345,7 +344,7 @@ function question(p, n) {
   $("#own").onkeydown = event => { if (event.key === "Enter") $(".btn.main").click(); };
   on(".btn.main", async () => {
     const said = picked() === undefined ? { text: $("#own").value } : { choice: +picked() };
-    await ask(`project/${p.id}/answer`, { number: n - 1, begin: n === total, ...said });
+    await ask(`project/${p.id}/answer`, { number: n - 1, ...said });
     if (n === total) { instead = null; sentence = ""; go("model/" + p.id); } else go(`model/${p.id}/question/${n + 1}`);
   });
 }
@@ -457,7 +456,7 @@ function details(p) {
   draw("Finished", 6, heading("How it was made", `“${t.sentence}”`) +
     (c.wrong.length ? `<h2>What it got wrong</h2><table><tr><th>Text</th><th>It said</th><th>Teacher</th></tr>${c.wrong.map(w => `<tr><td>${esc(w.text)}</td><td>${esc(w.pick)}</td><td>${esc(w.answer)}</td></tr>`).join("")}</table>` : "") +
     (t.answers?.length ? `<h2>What you told me</h2><ul class="plain">${t.answers.map(a => `<li>${esc(a.question)} <b style="color:var(--fg);font-weight:600">${esc(a.answer)}</b></li>`).join("")}</ul>` : "") + list("What I assumed", t.assumptions) + list("Rules for close calls", t.rules) +
-    `<h2>Facts</h2><ul class="plain"><li>Teacher: ${esc(nice(c.lead ? `${c.lead}` : c.teacher))}${c.lead ? `, helped by ${esc(nice(c.teacher))}` : ""}</li><li>${c.rotation ? `${c.practice} examples, for practice and the final exam in turns` : `${c.practice} practice examples, ${c.tuning} to set it up and ${c.exam_size} for the final exam`}</li><li>${duration(60 * c.minutes)} in all</li></ul>` +
+    `<h2>Facts</h2><ul class="plain"><li>Teacher: ${esc(nice(c.lead || c.teacher))}${c.lead ? `, helped by ${esc(nice(c.teacher))}` : ""}</li><li>${c.rotation ? `${c.practice} examples, for practice and the final exam in turns` : `${c.practice} practice examples, ${c.tuning} to set it up and ${c.exam_size} for the final exam`}</li><li>${duration(60 * c.minutes)} in all</li></ul>` +
     (c.sources?.length ? `<h2>Where the real examples came from</h2><ul class="plain">${c.sources.map(d => `<li><a href="https://huggingface.co/datasets/${esc(d.id)}" target="_blank" rel="noopener noreferrer">${esc(d.id)}</a>: ${d.used} examples, licence ${esc(d.licence)}</li>`).join("")}</ul>` : "") +
     '<p class="bad" role="alert" hidden></p><div class="go"><button class="link">Delete this model</button></div>', "model/" + p.id);
   $(".in").classList.add("wide");

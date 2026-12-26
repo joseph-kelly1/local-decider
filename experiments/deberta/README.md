@@ -75,7 +75,7 @@ Installing takes 6.5 GB with an NVIDIA card and 0.9 GB without, plus 0.8 GB for 
 ## What we learned while building it
 
 - **Not every option is needed in practice.** Comparing the right answer with 9 others, different each time, was a third faster on 30 topics and no worse (92.4% against 92.1%).
-- **Half of the practice examples leave out the option descriptions.** The model can then run on names alone, with no loss (bank 92.7%), and is about a third faster.
+- **Half of the practice examples leave out the option descriptions.** The model can then run on names alone, which is about a third faster. That gave 92.1% on voice commands and 90.9% on bank messages, against 90.9% and 92.7% with the descriptions.
 - **Little memory costs time, not quality.** The app splits the work, then recomputes, then moves part of the training state to ordinary memory.
 - **Texts over 1,024 tokens (about 750 words) get an error.** Nothing is cut silently.
 - Gemma once repeated itself until its limit and ended a whole run. A bad batch is now skipped.

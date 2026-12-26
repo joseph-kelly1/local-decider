@@ -1,5 +1,5 @@
 """How often does a teacher agree with people on the "held" half when it follows a given plan? python3 label.py <set> <project with the plan> <gemma or opus>"""
-import json, sys
+import sys
 from pathlib import Path
 from local_decider import examples, teacher
 from local_decider.store import read_json, write_json

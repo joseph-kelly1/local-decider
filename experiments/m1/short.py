@@ -3,7 +3,7 @@
 names: every practice example has names only. mixed: half have names only, half keep their descriptions."""
 import json, random, sys
 from pathlib import Path
-from local_decider import engine, report
+from local_decider import engine
 from local_decider.run import MODES, projects_dir
 from local_decider.store import read_json, write_json, write_jsonl
 

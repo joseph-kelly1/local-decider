@@ -1,6 +1,6 @@
 """The browser app with stand-ins for the teacher, the training and the accounts, for looking at the pages and for test_web.py.
     python -m tests.demo <folder for its files> [port]"""
-import json, os, random, sys, time      # noqa: E401
+import os, random, sys, time      # noqa: E401
 from pathlib import Path
 from unittest import mock
 
@@ -76,8 +76,6 @@ def patch():
     put = lambda name: fake_program(fakes, name)
     put("claude"), put("codex")
     accounts.Provider.add_program = lambda self, log=None: (time.sleep(10 * SPEED), put(self.program), setattr(self, "_status", None))
-    if os.environ.get("DEMO_OPEN"):       # lets one test page show many of ours in frames, without the key
-        web.Handler.known, web.Handler.end_headers = lambda self: True, lambda self: (self._headers_buffer.__setitem__(slice(None), [h for h in self._headers_buffer if b"X-Frame" not in h and b"Security-Policy" not in h]), web.BaseHTTPRequestHandler.end_headers(self))[1]
 
 
 if __name__ == "__main__":

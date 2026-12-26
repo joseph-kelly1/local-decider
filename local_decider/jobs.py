@@ -1,6 +1,7 @@
 """Runs in the background for the browser app. Each is a process of its own, so closing the page or the app doesn't stop it.
 
-job.json in the project folder says what should be happening: {"want": "questions", "train" or null, "problem": what went wrong}"""
+job.json in the project folder says what should be happening: {"want": "questions", "train" or null, "problem": what went wrong, "pid" and
+"started": the process that does it}"""
 import os
 import subprocess
 import sys

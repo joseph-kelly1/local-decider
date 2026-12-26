@@ -2,7 +2,7 @@
 Simulated: the texts come from the "look" half and people's labels are the corrections. The teacher turns those into rules, which are ADDED to
 the plan made without questions; "held" is scored. . ../m1/env.sh; python3 review.py <set> <texts shown> <seed> [shots]
 "shots": no rules are written; the texts the person looked over go along as examples whenever the teacher labels."""
-import json, random, sys, time
+import random, sys, time
 from pathlib import Path
 from local_decider import examples, plan, teacher
 from close import doubts

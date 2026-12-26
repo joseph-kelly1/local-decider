@@ -170,7 +170,7 @@ Answer true only if the sentence mentions it. Answer false if it is an extra tha
     return check_task(task)
 
 
-def describe(teacher, sentence, task, question, seed, log, trouble=""):
+def describe(teacher, sentence, task, question, seed, log):
     """Rewrite the option meanings together, so that each says where it ends and its neighbours begin."""
     names = [o["name"] for o in question["options"]]
     now = "\n".join(f"- {o['name']}: {o['meaning']}" for o in question["options"])
@@ -183,7 +183,7 @@ Options now:
 {now}
 Rules:
 {chr(10).join('- ' + r for r in task['rules'])}
-{trouble}
+
 Rewrite the description of every option:
 - Say what the input would be asking for, saying or showing, in the words its writer would use rather than abstract terms.
 - For options that are easy to confuse, make the difference explicit in both descriptions.

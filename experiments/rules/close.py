@@ -9,7 +9,6 @@ from local_decider.plan import TEXT, in_sentence, listing, obj, questions_text
 from local_decider.teacher import ahead, ask_checked
 
 LOOK_AT = 120                # real texts to look at
-FEWEST_TEXTS = 30            # with fewer than this, nothing can be said about what is common
 EACH = 60                    # texts fetched from every dataset, so that the person doesn't wait for the whole collection
 MOST = 5                     # questions
 SHOWN = 60                   # doubtful texts that the lead gets to see

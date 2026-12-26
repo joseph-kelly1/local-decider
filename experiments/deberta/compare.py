@@ -1,7 +1,7 @@
 """Train DeBERTa on exactly the practice sets Kev had, and score it on answers from people.
     . ../m1/env.sh; python3 compare.py <set> <gpu or cpu> [name=value ...]
 sets: commands, spam, bank, cosmos300 and others, <task>-real, <task>-people. Results are added to data/results.jsonl."""
-import json, shutil, subprocess, sys, time
+import json, shutil, sys, time
 from pathlib import Path
 from local_decider import engine, report
 from local_decider.store import append_line, read_json, read_lines, write_jsonl

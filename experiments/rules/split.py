@@ -21,7 +21,6 @@ def split(name):
         ids.sort(key=lambda i: i not in seen); half = max(len(ids) // 2, sum(i in seen for i in ids)); look += ids[:half]; held += ids[half:]
     assert not seen & set(held); return sorted(look), sorted(held)
 if __name__ == "__main__":
-    from collections import Counter
     for n in SETS:
         rows, old = load(n); look, held = split(n); print(f"\n#### {n}: look {len(look)}, held {len(held)}")
         groups = {}

@@ -4,7 +4,7 @@
 :root{color-scheme:light dark}
 body{margin:0}
 body{--bg:#f7f7f4;--fg:#26251e;--body:#5a5852;--soft:#6f6c62;--card:#fff;--line:#e6e5e0;--strong:#cfcdc4;--tint:#efeee8;--badge:#e6e5e0;--go:#26251e;--go-down:#46443a;--on:#fff;--good:#1f8a65;--bad:#cf2d56;
- --think:#dfa88f;--find:#9fc9a2;--read:#9fbbe0;--write:#c0a8dd;--done:#c08532;
+ --think:#dfa88f;--find:#9fc9a2;--read:#9fbbe0;--write:#c0a8dd;
  min-height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--fg);font:16px/1.5 "Inter",system-ui,"Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
 @media (prefers-color-scheme:dark){body{--bg:#1a1915;--fg:#f2f1ea;--body:#bab7ab;--soft:#a09c92;--card:#23221d;--line:#35342d;--strong:#4b4940;--tint:#2b2a24;--badge:#3a3931;--good:#5cc09b;--bad:#f0698a;--go:#f2f1ea;--go-down:#d5d3c8;--on:#1a1915}}
 *{box-sizing:border-box}
@@ -82,13 +82,12 @@ input[type=range]{width:100%;accent-color:var(--fg);height:28px;margin:0}
 .pr.top1{color:var(--fg)}.pr.top1 i{background:var(--fg)}
 .pr span:last-child{text-align:right;font-variant-numeric:tabular-nums}
 .try{display:flex;gap:8px}.try .btn{height:auto}
-code{font:13px/1.5 "JetBrains Mono","Fira Code",monospace;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
 h2{font-size:18px;font-weight:600;line-height:1.4;margin:34px 0 12px}
 @media (max-width:560px){
  .top{padding:0 10px;height:56px;grid-template-columns:76px 1fr 84px}.bar i{width:auto;flex:1;max-width:26px}.bar{gap:4px}.where{letter-spacing:.5px;padding-right:6px}
  .page{padding:8px 18px 24px}.in{margin:12px auto 0;min-height:calc(100% - 12px);display:flex;flex-direction:column}
  h1{font-size:28px;letter-spacing:-.6px}.score{font-size:56px;letter-spacing:-1.7px}.score+h1{font-size:22px}
- .btn{height:46px;font-size:15px}.btn.small{height:40px}.go{margin-top:auto;padding-top:24px;gap:10px}.go .main{flex:1 1 100%}.go .link{margin:auto}
+ .btn{height:46px;font-size:15px}.go{margin-top:auto;padding-top:24px;gap:10px}.go .main{flex:1 1 100%}.go .link{margin:auto}
  .row,.opt{padding:14px 16px;gap:12px}.steps li{gap:9px}.steps .t{min-width:36px}.left strong{font-size:38px}
 }
 
@@ -105,7 +104,6 @@ a.btn{display:inline-flex;align-items:center;text-decoration:none}
 .no{color:var(--bad);font-size:14px;font-weight:500;white-space:nowrap}
 button.row{width:100%;font:inherit;color:inherit;background:none;border:0;text-align:left;cursor:pointer}
 button.row:hover{background:var(--tint)}
-.row+button.row{border-top:1px solid var(--line)}
 .row small{overflow-wrap:anywhere}
 .spin{display:inline-block;width:18px;height:18px;border-radius:50%;border:2px solid var(--fg);border-right-color:transparent;animation:turn 1s linear infinite;flex:none}
 @media(prefers-reduced-motion:reduce){.spin{animation-duration:4s}}
@@ -121,6 +119,6 @@ th{font-weight:600;border-top:0}td:last-child{white-space:nowrap}
 .plain{margin:0;padding-left:20px;color:var(--body)}.plain li{margin:6px 0}
 .gone{position:fixed;left:0;right:0;bottom:0;background:var(--fg);color:var(--bg);padding:12px 24px;font-size:14px;text-align:center}
 .wide{max-width:720px}
-@media (max-width:560px){a.btn{justify-content:center}.btn,.btn.small{min-height:44px}.row .btn.small{height:44px}}
+@media (max-width:560px){a.btn{justify-content:center}.btn{min-height:44px}}
 @media (min-width:561px){.page{padding-bottom:88px}}
 @media (max-width:560px){td,th{padding:10px 8px}td:first-child,th:first-child{padding-left:14px}}

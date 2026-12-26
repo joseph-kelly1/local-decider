@@ -1,9 +1,9 @@
 """Where does the gain get lost: in the answers, or when the plan is made from them? Same held half as whole.py.
     . ../m1/env.sh; python3 where.py <set> <hand-plan, hand-added or real-added> <seed>
 hand-plan: the hand-written answers go through the app's planning. *-added: the answers are only added to the rules of the plan made without questions."""
-import json, sys, time
+import sys, time
 from pathlib import Path
-from local_decider import ask, examples, plan, teacher
+from local_decider import examples, plan, teacher
 from local_decider.store import read_json, write_json
 from rules import ANSWERS
 from split import load, split

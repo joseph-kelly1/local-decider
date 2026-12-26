@@ -5,7 +5,7 @@ from collections import Counter
 from .examples import asked, names
 
 TARGET = .95        # how often the model should be right when it decides alone
-GRID = [math.exp(math.log(.25) + i * (math.log(16) / 120)) for i in range(121)]
+GRID = [math.exp(i * (math.log(16) / 120)) for i in range(61)]
 
 
 def softmax(scores, temperature=1.0):
@@ -36,10 +36,10 @@ def log_loss(lines):
 def fit_temperature(task, rows, scores):
     """The confidence setting that best fits the tuning set. Never below 1: tuning examples are easier than real ones, so
     a good fit there must not make the model surer of itself than it already is."""
-    return min((t for t in GRID if t >= .999), key=lambda t: log_loss(judged(task, rows, scores, t)))
+    return min(GRID, key=lambda t: log_loss(judged(task, rows, scores, t)))
 
 
-def fit_cutoff(lines, target=TARGET):
+def fit_cutoff(lines):
     """The lowest confidence at which the tuning set is still answered right often enough, with one standard error to
     spare so that a lucky tuning set doesn't let the model decide too much alone. None if there isn't one."""
     ranked = sorted(lines, key=lambda j: -j["sure"])
@@ -48,13 +48,13 @@ def fit_cutoff(lines, target=TARGET):
         right += j["right"]
         last_of_ties = n == len(ranked) or ranked[n]["sure"] < j["sure"]
         rate = right / (n + 1)      # n + 1: even a perfect score on a few examples isn't certainty
-        if last_of_ties and rate - math.sqrt(rate * (1 - rate) / n) >= target:
+        if last_of_ties and rate - math.sqrt(rate * (1 - rate) / n) >= TARGET:
             best = j["sure"]
     return best
 
 
-def share(lines, key="right"):
-    return sum(bool(j[key]) for j in lines) / len(lines) if lines else None
+def share(lines):
+    return sum(bool(j["right"]) for j in lines) / len(lines) if lines else None
 
 
 def margin(p, n):
@@ -72,11 +72,11 @@ def calibration_error(lines):
 
 def measure(lines, cutoff):
     alone = [j for j in lines if cutoff is not None and j["sure"] >= cutoff]
-    clear, unclear = [j for j in lines if j["clear"]], [j for j in lines if not j["clear"]]
+    unclear = [j for j in lines if not j["clear"]]
     off = [j["off"] for j in lines if j["off"] is not None]
     accuracy = share(lines)
     return {"n": len(lines), "accuracy": accuracy, "margin": margin(accuracy, len(lines)), "log_loss": log_loss(lines), "calibration_error": calibration_error(lines),
-            "alone_share": len(alone) / len(lines), "alone_accuracy": share(alone), "clear_accuracy": share(clear), "unclear_accuracy": share(unclear), "unclear_share": len(unclear) / len(lines),
+            "alone_share": len(alone) / len(lines), "alone_accuracy": share(alone), "unclear_share": len(unclear) / len(lines),
             "within_one_level": sum(o <= 1 for o in off) / len(off) if off else None, 
             # what a model that learned nothing would get: the most common answer, or a guess when the options change
             "most_common": sum(j["guess"] for j in lines) / len(lines) if lines[0].get("guess") else max(Counter(j["answer"] for j in lines).values()) / len(lines)}

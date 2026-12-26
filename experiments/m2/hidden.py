@@ -1,6 +1,6 @@
 """How far do the options alone give the answer away? Scores a model on the human questions with the story and question left out.
     . ../m1/env.sh; export LOCAL_DECIDER_HOME=$PWD/data/home; python3 hidden.py <model folder or "untrained"> <name>"""
-import os, sys
+import sys
 from pathlib import Path
 from local_decider import engine, examples, report
 from local_decider.run import projects_dir

@@ -4,6 +4,7 @@ Whoever can open it can start programs here, so every request needs the key from
 after that), and requests sent by other websites are refused."""
 import getpass
 import hmac
+import http.client
 import json
 import os
 import re
@@ -12,6 +13,7 @@ import shutil
 import socket
 import threading
 import time
+import urllib.error
 import urllib.request
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
@@ -25,7 +27,7 @@ from .run import projects_dir, start
 from .store import home, read_json, slug, write_json
 from .teacher import PREFERRED, Server, TeacherError, _call
 
-PORT, PAGES = 4870, Path(__file__).with_name("pages")
+PORTS, PAGES = range(4870, 4890), Path(__file__).with_name("pages")
 KINDS = {".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml"}
 IDLE = 300          # a model that nobody tries for this long is put away again
 MOST_TEXTS = 200    # answered per request; the page sends a long list in parts
@@ -89,7 +91,7 @@ def check_machine(q):
         except engine.EngineError as error:
             raise Refused(str(error)) from None
     _found[host] = found
-    return {**machine.judge(found, q.get("limits")), "limits": q.get("limits") or {}}
+    return machine.judge(found, q.get("limits"))
 
 
 def facts(host):
@@ -132,8 +134,8 @@ def teachers(q):
     s = settings()
     with ThreadPoolExecutor(5) as pool:
         here, there = pool.submit(ollama), pool.submit(ollama, s["remote"]) if s["remote"] else None
-        states = {k: pool.submit(p.status, bool(q.get("fresh"))) for k, p in accounts.PROVIDERS.items()}
-        out = {"here": here.result(), "there": there.result() if there else None, "accounts": [{"id": k, "name": p.name, "about": p.about, "note": p.note, **states[k].result()} for k, p in accounts.PROVIDERS.items()]}
+        states = {k: pool.submit(p.status) for k, p in accounts.PROVIDERS.items()}
+        out = {"here": here.result(), "there": there.result() if there else None, "accounts": [{"id": k, "name": p.name, "about": p.about, **states[k].result()} for k, p in accounts.PROVIDERS.items()]}
     return {**out, "suggestion": suggestion(None), "suggestion_there": suggestion(s["remote"]) if s["remote"] else None, "pull": dict(_pull), "host": s["remote"], "settings": s}
 
 
@@ -149,12 +151,12 @@ def models(q):
 def pull(q):
     """Download a teacher into Ollama, in the background."""
     name, host = str(q["model"]), settings()["remote"] if q.get("there") else None
-    if not re.fullmatch(r"[\w.:/-]+", name) or name.startswith("-"):
+    if not re.fullmatch(r"[\w.:/-]+", name):
         raise Refused("That isn't the name of a model.")
     if _pull.get("busy"):
         return dict(_pull)
     _pull.clear()
-    _pull.update(busy=True, model=name, share=0, problem=None)
+    _pull.update(busy=True, model=name, there=bool(host), share=0, problem=None)
 
     def go():
         try:
@@ -194,7 +196,7 @@ def connection(q):
     """What the sign-in page has to show now."""
     p, mine = provider(q), _signing["account"] == q["account"]
     attempt = _signing["attempt"] if mine else None
-    return {"id": p.key, "name": p.name, "about": p.about, "note": p.note, "install_with": p.install, "here": accounts.has_browser(), **p.status(),
+    return {"name": p.name, "note": p.note, "here": accounts.has_browser(), **p.status(),
             "installing": mine and _signing["installing"], "problem": _signing["problem"] if mine else None, "sign_in": attempt.state if attempt else None}
 
 
@@ -261,8 +263,7 @@ def phase(folder, state, job):
 
 
 def score(card):
-    first = next(iter(card["exam"].values()))
-    return first if len(card["exam"]) == 1 else min(card["exam"].values(), key=lambda m: m["accuracy"])
+    return min(card["exam"].values(), key=lambda m: m["accuracy"])
 
 
 def everything(_):
@@ -271,7 +272,7 @@ def everything(_):
         folder, state = path.parent, read_json(path)
         job, card = read_json(folder / "job.json", {}), read_json(folder / "scorecard.json")
         rows.append({"id": folder.name, "sentence": state["sentence"], "title": (card or {}).get("task", {}).get("title") or (read_json(folder / "task.json") or {}).get("title"),
-                     "phase": phase(folder, state, job), "running": jobs.running(folder), "problem": job.get("problem"), "accuracy": score(card)["accuracy"] if card else None, "old": bool(card) and "size" not in card})
+                     "phase": phase(folder, state, job), "running": jobs.running(folder), "problem": job.get("problem"), "accuracy": score(card)["accuracy"] if card else None})
     return {"projects": rows, "settings": settings(), "ready": (home() / "settings.json").exists()}
 
 
@@ -285,7 +286,6 @@ def project(name):
         now = read_json(folder / "progress.json", {})
         ready = now.get("step") != "install" if state.get("remote") else engine.installed()
         out["steps"], out["left"] = timing.steps(state, now, running, state.get("training_guess", 300), ready)
-        out["log"] = (folder / "run.log").read_text(encoding="utf-8").splitlines()[-1][9:].strip() if (folder / "run.log").exists() else ""
         out["waiting"] = running and not jobs.locked(folder) and jobs.locked(home(), "training.lock")
     if out["phase"] == "finished":
         out["card"], out["path"] = read_json(folder / "scorecard.json"), str(folder / "model" if (folder / "model").exists() else folder)
@@ -339,9 +339,7 @@ def answer(name, q):
         drafts += [None] * (len(questions) - len(drafts))
         drafts[n] = {"question": questions[n]["question"], "answer": said[:1000]}
         write_json(folder / "drafts.json", drafts)
-        if not all(drafts):
-            return project(name)
-        if n < len(questions) - 1 and not q.get("begin"):
+        if not all(drafts) or n < len(questions) - 1:
             return project(name)
     jobs.begin(folder, "train")
     return project(name)
@@ -473,7 +471,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path == "/hello":
-            return self.send(200, {"app": "local-decider"})
+            return self.send(200, {"app": "local-decider", "proof": proof(self.key, q.get("ask", ""), self.server.server_address[1])})
         if url.path == "/" and "key" in q:
             if not hmac.compare_digest(q["key"].encode(), self.key.encode()):
                 return self.closed()
@@ -532,12 +530,26 @@ def the_key():
     return path.read_text().strip()
 
 
-def already_open(port):
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/hello", timeout=2) as answer:
-            return json.loads(answer.read()).get("app") == "local-decider"
-    except (OSError, ValueError):
-        return False
+def proof(key, ask, port):
+    """Shows that an app knows the key without giving it away. With the port, so that a program can't pass the question on to an app at another one."""
+    return hmac.new(key.encode(), f"{port} {ask}".encode(), "sha256").hexdigest()
+
+
+def already_open(ports):
+    """The port of our app if it is open. Whatever else answers there, such as another user's app, never gets our link, because the key is in it."""
+    for port in ports:
+        ask = secrets.token_urlsafe(16)
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/hello?ask={ask}", timeout=2) as answer:
+                if hmac.compare_digest(str(json.loads(answer.read(10_000))["proof"]).encode(), proof(the_key(), ask, port).encode()):
+                    return port
+        except urllib.error.HTTPError:
+            pass
+        except urllib.error.URLError:       # nobody there, so our app would have taken this port
+            return None
+        except (OSError, ValueError, LookupError, TypeError, http.client.HTTPException):
+            pass
+    return None
 
 
 class Listener(ThreadingHTTPServer):
@@ -550,21 +562,22 @@ class Listener(ThreadingHTTPServer):
 
 def server(address="127.0.0.1", port=0):
     kind = type("Handler", (Handler,), {"key": the_key()})
-    for p in [port] if port else range(PORT, PORT + 20):
+    for p in [port] if port else PORTS:
         try:
             made = Listener((address, p), kind)
             made.daemon_threads = True
             return made
         except OSError as error:
             problem = error
-    raise SystemExit(f"Can't open port {port or PORT}: {problem}")
+    raise SystemExit(f"Can't open port {port or PORTS[0]}: {problem}")
 
 
 def serve(address="127.0.0.1", port=0, browser=True):
     projects_dir().mkdir(parents=True, exist_ok=True)
     open_it = lambda link: browser and accounts.has_browser() and webbrowser.open(link)
-    if already_open(port or PORT):
-        link = f"http://127.0.0.1:{port or PORT}/?key={the_key()}"
+    there = already_open([port] if port else PORTS)
+    if there:
+        link = f"http://127.0.0.1:{there}/?key={the_key()}"
         print(f"Local Decider is already open: {link}")
         open_it(link)
         return
@@ -573,7 +586,7 @@ def serve(address="127.0.0.1", port=0, browser=True):
     link = f"http://{'127.0.0.1' if address in ('0.0.0.0', '127.0.0.1') else address}:{port}/?key={the_key()}"
     jobs.carry_on()
     print(f"Local Decider is open in your browser:\n\n  {link}\n\nKeep that link to yourself: whoever has it can use the app.", flush=True)
-    if address not in ("127.0.0.1", "localhost", "::1"):
+    if address not in ("127.0.0.1", "localhost"):
         print(f"Other computers can reach it as http://{socket.gethostname()}:{port}/?key=... The connection isn't encrypted, so only do this on a network you trust.", flush=True)
     elif not accounts.has_browser():
         print(f"Is your browser on another computer? Run this there, then open the same link:\n  ssh -L {port}:127.0.0.1:{port} {getpass.getuser()}@{socket.gethostname()}", flush=True)

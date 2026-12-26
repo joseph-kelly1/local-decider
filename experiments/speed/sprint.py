@@ -6,7 +6,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; EX = HERE.parent; sys.path[:0] = [str(EX.parent), str(EX / "rules")]
-from local_decider import examples, find, plan, report, teacher
+from local_decider import examples, find, plan, teacher
 from local_decider.store import read_lines, write_json, write_jsonl
 from said import SAID, OWN
 human, who, N = sys.argv[1], sys.argv[2], int(sys.argv[3]); O = {"real": 1, "blocked": 1, "many": 24, "gpu": 0, "seed": 1, "write": 10, "epochs": 3, "share": .5, "ollama": "", "cut": 96, "read": 2048, "lean": 0, "found": 0, "look": 24, "probe": 0, "like": 0, "plan": "", "typical": 0, "votes": 1, "check": 0} | dict(x.split("=") for x in sys.argv[4:]); O = {k: v if k in ("ollama", "plan") else float(v) if k == "share" else int(v) for k, v in O.items()}

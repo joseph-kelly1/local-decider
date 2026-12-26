@@ -68,7 +68,6 @@ def listing(a):
 
 
 def decide(a):
-    find(a.name)
     if a.options and len(set(a.options)) < max(2, len(a.options)):
         raise SystemExit("Give at least two different options.")
     with use.Model(a.name, a.cpu) as model:
@@ -186,7 +185,7 @@ def main(words=None):
     p.add_argument("--size", choices=engine.SIZES, help="large: more accurate. base: about four times faster without a graphics card. Default: large if this machine's graphics card can train it")
     p.add_argument("--no-search", action="store_true", help="don't look for real examples in public datasets; the teacher writes everything")
     p.add_argument("--seed", type=int, default=1)
-    p.add_argument("--always-train", action="store_true", help="train even if the untrained model is already good enough")
+    p.add_argument("--always-train", action="store_true", help="train even if the untrained model is already good enough (fast mode always trains)")
     running(p)
     p.set_defaults(run=make)
     p = sub.add_parser("resume", help="continue a stopped run")
@@ -221,7 +220,3 @@ def main(words=None):
         raise SystemExit(str(error)) from None
     except engine.EngineError as error:
         raise SystemExit(f"The engine failed: {error}") from None
-
-
-if __name__ == "__main__":
-    main()

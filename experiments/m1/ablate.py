@@ -3,7 +3,7 @@
 long: full descriptions. mixed: every second example has option names only. both: every example in both forms."""
 import json, sys
 from pathlib import Path
-from local_decider import engine, examples, report
+from local_decider import engine, examples
 from local_decider.run import MODES, projects_dir
 from local_decider.store import read_json, read_lines, write_jsonl
 

@@ -54,6 +54,8 @@ A run was killed with `kill -9` during training. The training process ended with
 
 ## Run it
 
+These scripts belong to an older version of the app and don't run with today's. Check out commit `efeb081` first (2026-12-25, before DeBERTa replaced Kev).
+
 ```bash
 mkdir -p data && cd data
 curl -fsSLo sms.zip https://archive.ics.uci.edu/static/public/228/sms+spam+collection.zip

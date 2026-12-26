@@ -1,3 +1,4 @@
+import http.client
 import json
 import unittest
 from unittest import mock
@@ -18,9 +19,19 @@ class FindTest(unittest.TestCase):
         said = "Sort mail to Brightwell's inbox at help@brightwell.co.uk. It goes to Dave or billing. We also read YouTube comments, order no 4411."
         private = find.private_words(said)
         self.assertLessEqual({"brightwell", "dave", "4411"}, private)
-        self.assertFalse({"youtube", "billing", "sort", "comments"} & private)
+        self.assertFalse({"youtube", "billing", "comments"} & private)
         teacher = mock.Mock(ask=lambda *a: {"searches": ["brightwell complaints", "Customer Complaints", "shop reviews", "dave mail", "support tickets 4411", "youtube comments"]})
         self.assertEqual(find.terms(teacher, TASK, said, 1, print), ["customer complaints", "shop reviews", "support tickets", "youtube comments"])
+
+    def test_a_name_at_the_start_or_with_a_hyphen_is_private_too(self):
+        plan = "a customer email to a shop, or a review of a film"
+        for said in ("Brightwell gets many emails. Sort them.", "Sort mail to Brightwell-Shop.", "Sort these: Brightwell mail or other mail"):
+            private = find.private_words(said, plan)
+            self.assertIn("brightwell", private, said)
+            self.assertFalse({"shop", "emails", "mail"} & private, said)
+        self.assertFalse(find.private_words("Customer emails: which are urgent? Reviews are not.", plan) & {"customer", "emails", "reviews"})      # ordinary words may still be searched for
+        teacher = mock.Mock(ask=lambda *a: {"searches": ["brightwell complaints", "customer emails", "shop reviews", "support tickets"]})
+        self.assertEqual(find.terms(teacher, TASK, "Brightwell gets many emails. Sort them.", 1, print), ["customer emails", "shop reviews", "support tickets"])
 
     def test_only_open_english_datasets(self):
         d = lambda name, *tags, **more: {"id": name, "tags": list(tags), "downloads": 5, **more}
@@ -67,6 +78,13 @@ class FindTest(unittest.TestCase):
         with mock.patch.object(find.time, "sleep"), mock.patch.object(find.urllib.request, "urlopen", fail):
             with self.assertRaises(find.Offline):
                 find.get(find.HUB, search="x")
+
+    def test_one_slow_or_broken_dataset_does_not_end_the_search(self):
+        for problem in (TimeoutError("The read operation timed out"), http.client.IncompleteRead(b"{")):
+            reply = mock.MagicMock()
+            reply.__enter__.return_value.read.side_effect = problem
+            with mock.patch.object(find.time, "sleep"), mock.patch.object(find.urllib.request, "urlopen", return_value=reply):
+                self.assertIsNone(find.get(find.ROWS + "/rows", dataset="x"))
 
 
 if __name__ == "__main__":

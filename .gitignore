@@ -70,3 +70,6 @@ CLAUDE.local.md
 
 # Login keys the app makes
 login-key*
+
+# Appears after `uv run` in this folder; the app is installed without it
+uv.lock

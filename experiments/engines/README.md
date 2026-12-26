@@ -68,6 +68,8 @@ Checking one option at a time matters: DeBERTa large with all options in one inp
 
 ## Run it
 
+These scripts belong to an older version of the app and don't run with today's. Check out commit `efeb081` first (2026-12-25, before DeBERTa replaced Kev).
+
 Download the models into the Hugging Face cache first (names at the top of `bench.py`). M1's projects and data, and M2's Cosmos files, must exist.
 
 | File | What it does |

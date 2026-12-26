@@ -6,7 +6,7 @@
     . ../m1/env.sh; export LOCAL_DECIDER_HOME=$PWD/data/home; python3 real.py teach | python3 real.py neutral | python3 real.py train <set> <gpu>"""
 import json, random, re, sys, time
 from pathlib import Path
-from local_decider import engine, examples, pick, report
+from local_decider import engine, examples, report
 from local_decider.plan import TEXT, listing, obj
 from local_decider.run import Run, projects_dir
 from local_decider.store import append_line, read_json, read_lines, write_jsonl

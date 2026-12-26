@@ -35,10 +35,6 @@ class EngineError(RuntimeError):
     pass
 
 
-class OutOfMemory(EngineError):
-    pass
-
-
 # --- setup --------------------------------------------------------------------------------------------------------------
 
 def engine_python():
@@ -182,7 +178,7 @@ def _run(args, gpu, logfile, on_line=lambda line: None):
     if code:
         text = "".join(tail)
         if "out of memory" in text.lower():
-            raise OutOfMemory("out of GPU memory")
+            raise EngineError("out of GPU memory")
         reason = [line.strip() for line in tail if line.strip()]
         raise EngineError(f"{reason[-1][:300] if reason else 'the engine stopped'} (details in {logfile})")
 
@@ -202,7 +198,7 @@ def epochs(examples):
     return 4 if examples > 600 else 8
 
 
-def settings(data, side, gpu, free, size, rounds, seed, before=(), after=(), held=()):
+def settings(data, side, gpu, free, size, rounds, seed, after=(), held=()):
     lean = gpu is not None and free < NEEDS[size][1]
     if gpu is None:     # what is worked on at once decides how much ordinary memory it takes; see RAM
         ram = LIMITS["ram_gb"] or RAM[1]
@@ -211,7 +207,7 @@ def settings(data, side, gpu, free, size, rounds, seed, before=(), after=(), hel
         room = {"room": 2048 if lean else 8192}
     return {"data": str(data), "out": str(side), "model": size, "device": "cpu" if gpu is None else "cuda", "epochs": rounds, "rate": RATE[size], "seed": seed,
             "lean": lean, **room, "freeze": True, "cap_gb": LIMITS["gpu_gb"] if gpu is not None else 0, "most_options": MOST_OPTIONS, "save_every": 600,
-            "before": [[str(x) for x in pair] for pair in before], "after": [[str(x) for x in pair] for pair in after],
+            "after": [[str(x) for x in pair] for pair in after],
             **({"held": [[str(x) for x in files] for files in held], **ROTATION, "room": 6144 if room["room"] == 8192 else room["room"]} if held else {})}
 
 
@@ -229,14 +225,14 @@ def progress(log, on_step):
     return read
 
 
-def train(data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None, before=(), after=(), held=()):
-    """before and after: [(examples file, scores file)] for the model as it is before and after the training, which saves loading it again.
+def train(data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None, after=(), held=()):
+    """after: [(examples file, scores file)] for the finished model, which saves loading it again.
     held: train in rotation instead; see rotate() in engine_worker.py.
     Train in a side folder, then rename, so a finished-looking folder is always finished. A stopped training goes on from
     its last safety copy, which long ones make every ten minutes."""
     side = out.with_name(out.name + ".part")
     side.mkdir(exist_ok=True)
-    _run([WORKER, "train", json.dumps(settings(data, side, gpu, free, size, rounds, seed, before, after, held))], gpu, logfile, progress(log, on_step))
+    _run([WORKER, "train", json.dumps(settings(data, side, gpu, free, size, rounds, seed, after, held))], gpu, logfile, progress(log, on_step))
     shutil.rmtree(out, ignore_errors=True)
     system.patiently(lambda: side.rename(out))
 

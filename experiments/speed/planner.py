@@ -5,7 +5,7 @@ import json, random, re, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; EX = HERE.parent; sys.path[:0] = [str(EX.parent)]
-from local_decider import examples, plan, teacher
+from local_decider import plan, teacher
 from local_decider.store import read_lines, read_json, write_json
 from said import SAID
 D = HERE / "data/plans"; D.mkdir(exist_ok=True); what, urls, model = sys.argv[1], sys.argv[2].split(","), sys.argv[3]

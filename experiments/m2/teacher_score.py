@@ -1,8 +1,8 @@
 """How often does the teacher itself agree with people on the 600 Cosmos QA questions? Blind, one vote, with a project's own rules.
     . ../m1/env.sh; export LOCAL_DECIDER_HOME=$PWD/data/home; python3 teacher_score.py <project>"""
-import json, sys
+import sys
 from pathlib import Path
-from local_decider import examples, pick
+from local_decider import examples
 from local_decider.run import projects_dir
 from local_decider.store import read_json, read_lines
 from local_decider.teacher import Ollama

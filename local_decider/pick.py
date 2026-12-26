@@ -130,7 +130,7 @@ List short descriptions (5 to 15 words each) of inputs about: {area}
 - tricky: 8 situations where one detail decides the right choice and a careless reader would miss it. Say what the detail is.
 Don't list the candidates.{avoid}"""
             got = ask_checked(teacher, prompt, obj(plain=listing(TEXT, 12, 12), tricky=listing(TEXT, 8, 8)), lambda a: a, seed + 97 * part + 13 * n, 0.9, log)
-            examples.append_line(path, {"option": area, "part": part, **got, "dropped": 0})
+            examples.append_line(path, {"option": area, "part": part, **got})
 
 
 # --- writing ---------------------------------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 """Gemma or Opus 5.6 as the teacher: each plans, writes and labels every example by itself, with no texts from the internet. Same task, same settings,
 same small model, scored on the "held" half. . ../m1/env.sh; python3 versus.py <set> <gemma or opus> <seed> [prepare]
 "prepare" only makes the examples, which needs no graphics card when Opus does it. Opus uses the Claude account that is signed in: run it only when that was asked for."""
-import json, os, re, sys, time
+import json, os, re, sys
 from pathlib import Path
 D = Path(__file__).parent / "data"; os.environ["LOCAL_DECIDER_HOME"] = str(D / "home")
 from local_decider import examples, run

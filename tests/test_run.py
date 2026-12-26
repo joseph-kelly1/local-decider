@@ -66,7 +66,7 @@ class RunTest(unittest.TestCase):
         for kind, teacher_ in (("choice", FakeTeacher), ("yes_no", Plain), ("scale", Plain), ("two", Plain), ("many", Plain)):
             with self.subTest(kind):
                 folder = start("sort things", mode="fast", name=f"fast-{kind}")
-                engine, r = FakeEngine(), None
+                engine = FakeEngine()
                 r = Run(folder, teacher=teacher_(question=kind, split=0), engine_module=engine)
                 r.p.state["overrides"] = {"practice": 60}
                 r.p.save()

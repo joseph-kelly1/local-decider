@@ -117,12 +117,12 @@ def usual_cores(cores):
     return max(1, min(8, (cores + 1) // 2))
 
 
-def training_minutes(size, gpu_gb, cores, examples=300):
+def training_minutes(size, gpu_gb, cores):
     """A first guess, from our own runs (experiments/deberta): it is replaced by the measured speed as soon as training starts."""
     from .engine import NEEDS
     if gpu_gb:
-        return (5 if size == "large" else 2) * (3 if gpu_gb < NEEDS[size][1] - .3 else 1) * examples / 300
-    return 20 * max(1, 8 / cores) * examples / 300
+        return (5 if size == "large" else 2) * (3 if gpu_gb < NEEDS[size][1] - .3 else 1)
+    return 20 * max(1, 8 / cores)
 
 
 def about(minutes):

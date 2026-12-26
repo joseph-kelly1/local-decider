@@ -3,7 +3,6 @@
     python engine_worker.py score <model> <device> <in.jsonl> <out.json> [<in> <out> ...]
     python engine_worker.py decide <model> <device>       one JSON record per line in, its raw scores out
     python engine_worker.py train <settings as JSON>      with "held" in rotation, see rotate()
-    python engine_worker.py check <model> <device>        does it load and decide, and can it produce text?
 
 <model> is a finished model's folder, or "large" or "base" for an untrained one.
 
@@ -26,7 +25,6 @@ SIZES = {"large": ("MoritzLaurer/deberta-v3-large-zeroshot-v2.0-c", "b2730f16019
          "base": ("MoritzLaurer/deberta-v3-base-zeroshot-v2.0-c", "bddf8c5411c34ac3565e16e04384fd68b2618dda")}
 MAX_INPUT = 1024          # tokens in the text, the question and one option together. Longer is an error, never cut
 SCORE_TOKENS = {"cuda": 16384, "cpu": 2048}       # how much is read at once when scoring
-SAVE_EVERY = 600          # seconds of training between safety copies, so short runs never write one
 STOP = []                 # filled when somebody asked to stop
 
 
@@ -216,6 +214,16 @@ class Trainer:
         self.redo = True
         self.m.net.gradient_checkpointing_enable({"use_reentrant": False})
 
+    def take_over(self, kept):
+        """The optimizer's notes from a stopped training. The free memory may have changed since, so they can come from the other optimizer, which uses other names."""
+        lean, names = self.a["lean"], {"step": "n", "exp_avg": "m", "exp_avg_sq": "v"}
+        names = names if lean else {v: k for k, v in names.items()}
+        state = {i: {names.get(k, k): x for k, x in s.items()} for i, s in kept["state"].items()}
+        if lean:        # not with load_state_dict, which would move them to the graphics card
+            self.opt.state.update({self.params[i]: {**s, "n": int(s["n"])} for i, s in state.items()})
+        else:
+            self.opt.load_state_dict({"state": {i: {**s, "step": self.t.tensor(float(s["step"]))} for i, s in state.items()}, "param_groups": self.opt.state_dict()["param_groups"]})
+
     def loss(self, scores, sizes, targets, total):
         """Compare the options of each question with each other."""
         out, at = 0, 0
@@ -306,9 +314,6 @@ def train(a):
     torch.manual_seed(a["seed"])
     model = Model(a["model"], a["device"])
     pairs = [model.pairs(r) for r in records]      # now, so that a text that is too long says so at once and not halfway
-    for source, target in a.get("before", []):
-        if not os.path.exists(target):
-            score_file(model, source, target)
     model.net.train()
     for part in model.net.modules():        # forgetting parts of the attention at random costs a lot of memory and gained nothing
         if type(part).__name__ == "DisentangledSelfAttention":
@@ -320,12 +325,12 @@ def train(a):
     if os.path.exists(saved):
         s = torch.load(saved, map_location="cpu", weights_only=True)
         model.net.load_state_dict(s["net"])
-        trainer.opt.load_state_dict(s["opt"])
+        trainer.take_over(s["opt"])
         trainer.scaler.load_state_dict(s["scaler"])
         torch.set_rng_state(s["rng"])
         if a["device"] == "cuda":
             torch.cuda.set_rng_state(s["cuda"])
-        first, before, trainer.room = s["step"], s["seconds"], s["room"]
+        first, before, trainer.room = s["step"], s["seconds"], min(s["room"], a["room"])
         if s["redo"]:
             trainer.recompute()
         del s
@@ -356,7 +361,7 @@ def train(a):
     if os.path.exists(saved):
         os.remove(saved)
     with open(os.path.join(a["out"], "decider.json"), "w", encoding="utf-8") as f:
-        json.dump({"base": SIZES.get(a["model"], [a["model"]]), "seconds": round(before + time.time() - start, 1), "peak_gb": round(peak, 2), "peak_ram_gb": round(ram, 2), "settings": {k: v for k, v in a.items() if k not in ("data", "out", "before", "after")}}, f, indent=1)
+        json.dump({"base": SIZES.get(a["model"], [a["model"]]), "seconds": round(before + time.time() - start, 1), "peak_gb": round(peak, 2), "peak_ram_gb": round(ram, 2), "settings": {k: v for k, v in a.items() if k not in ("data", "out", "after")}}, f, indent=1)
     if a.get("after"):      # the model is here already, so score it before it goes
         trainer = None
         model.net.float().eval()
@@ -659,11 +664,6 @@ def main():
             except Exception as error:   # a bad input must not end the session
                 answer = {"error": f"{type(error).__name__}: {error}"}
             print(json.dumps(answer), flush=True)
-    elif command == "check":
-        record = {"text": "I was charged twice.", "questions": {"q": {"ask": "What is this about?", "options": {"billing": None, "weather": None}}}}
-        words = model.net.config.vocab_size
-        heads = [n for n, x in model.net.named_modules() if getattr(x, "out_features", 0) >= words]      # a text layer has one output per word
-        print(json.dumps({"device": args[1], "text_output_layers": heads, "scores": by_question(record, model.scores(model.pairs(record)))["q"], "torch": model.torch.__version__}))
 
 
 if __name__ == "__main__":

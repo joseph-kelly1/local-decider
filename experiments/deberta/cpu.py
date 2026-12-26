@@ -1,6 +1,6 @@
 """Seconds per decision without a graphics card, on 8 threads: the middle of 6 real messages, one at a time.
     . ../m1/env.sh; python3 cpu.py <large or base>"""
-import json, statistics, sys
+import statistics, sys
 from pathlib import Path
 from local_decider import engine
 size = sys.argv[1]; sys.argv = ["x", "x", "x"]; import compare
