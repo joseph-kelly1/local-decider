@@ -14,9 +14,28 @@ None of these had been used while building the app. Both engines learned from th
 | Complaints to a US agency: 9 topics (557, average of 3 runs) | **68.0%** | 65.9% | 62.7% | 76.3% |
 | How polite: agreement with people's ranking (600, 1 is perfect) | 0.27 | 0.28 | not run | 0.29 |
 
-- **Complaints is a real weak spot.** Kev was ahead in all three pairs of runs. The gap is 2.1 points, and chance in which complaints were picked could explain anything from 4.4 behind to 0.2 ahead.
+- **Complaints is a real weak spot** (see the next section for the reason). Kev was ahead in all three pairs of runs. The gap is 2.1 points, and chance in which complaints were picked could explain anything from 4.4 behind to 0.2 ahead.
 - 46 of the 603 complaints were left out for both engines, because they are longer than 3,000 characters and one or both refuse them.
 - The politeness result is poor for everyone, Gemma included. A sentence like "How polite is this?" isn't enough to match one group's scores.
+
+## What holds complaints back: the practice examples, not DeBERTa
+
+Measured 2026-12-26 on the same 557 complaints, one run each unless noted. "People's" means that the topic is the one the writer of the complaint chose.
+
+| Practice examples | Right |
+|---|---|
+| 300 written and labelled by Gemma (average of 3 runs) | 65.9% |
+| 300, of which 251 real, labelled by Gemma | 68.9% |
+| 297 real ones, people's topics | 75.6% |
+| 999 real ones, people's topics | **77.9%** |
+| Gemma itself, without any training | 76.3% |
+
+- **The same small model gains 10 to 12 points from better examples.** It then does as well as Gemma, its teacher.
+- **300 good ones do most of it.** Going to 999 added 2.3 points, which can be chance (-0.5 to +5.2).
+- **The answers seem to matter more than the texts here.** Real texts labelled by Gemma gained only 3 points. The two sets differ in more than their labels, so this isn't proof.
+- We don't know what limits it at about 78%. People choose the topic of their complaint themselves and some choices are debatable, so 100% can't be reached.
+- This is the best case: practice and exam come from the same archive. Texts that share 40% or more of their words with an exam text were left out, because many people send the same template letter.
+- Training on real complaints is slow because they are long: 29 minutes for 297 and 45 for 999, on one V100 each.
 
 ## The app's own score can be far too high
 
@@ -75,5 +94,6 @@ Files needed: M1's and M2's data, and in `data/fresh`: the [complaint archive](h
 |---|---|
 | `compare.py`, `jobs.sh`, `show.py` | the old tests: one run, a queue of runs, the results |
 | `humans.py`, `fresh.py`, `ceiling.py` | the new tests: make the sets, score an engine, score Gemma |
+| `complaints.py` | practice on real complaints with the topics people chose |
 | `memory.py`, `cpu.py` | the least graphics memory; speed without a graphics card |
 | `borrow.sh` | runs a command with Ollama's models unloaded, then puts them back |
