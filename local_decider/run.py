@@ -5,7 +5,7 @@ import time
 
 from . import ask, engine, examples, find, pick, plan, remote, report, timing
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
-from .teacher import Server, TeacherError, ahead, connect
+from .teacher import MOST_AT_ONCE, Server, TeacherError, ahead, connect
 
 MODES = {   # examples per set
     "quick": {"practice": 300, "tuning": 200, "exam": 300},
@@ -262,7 +262,7 @@ class Run:
                 break       # everything is found, or what is still missing hardly ever comes by
             good = [s for s in chances if chances[s] >= max(chances.values()) / 2]
             groups = []
-            for _ in range(self.teacher.at_once if hasattr(self.teacher, "at_once") else 1):
+            for _ in range(MOST_AT_ONCE if hasattr(self.teacher, "at_once") else 1):       # always as many, so that a resumed run groups them the same way
                 some = []
                 while len(some) < examples.LABEL_BATCH and any(waiting[s] for s in good):
                     some += [waiting[s].pop(0) for s in good if waiting[s]][:examples.LABEL_BATCH - len(some)]
@@ -358,7 +358,7 @@ class Run:
             specs = pick.specs(task, situations, name, batch, seed)
             return {"specs": specs, "pairs": pick.write_batch(self.teacher, task, specs, seed + batch, p.log)}
         tell = self.telling("written", .55)
-        for batch, line in ahead(self.teacher, write, range(len(batches), 3 * pairs // pick.WRITE_BATCH + 5)) if len(kept) < pairs else ():
+        for batch, line in ahead(self.teacher, write, range(len(batches), 3 * pairs // pick.WRITE_BATCH + 5), lambda: -((len(kept) - pairs) // pick.WRITE_BATCH)) if len(kept) < pairs else ():
             examples.append_line(raw, line)
             kept += pick.keep_new(usable(line), seen)
             tell(2 * len(kept), want)
@@ -390,7 +390,7 @@ class Run:
             specs = examples.specs(task, situations, name, batch, seed, only, like)
             return specs, examples.write_batch(self.teacher, task, specs, seed + batch, p.log)
         tell = self.telling("written", .55)
-        for batch, (specs, texts) in ahead(self.teacher, write, range(len(written) // examples.WRITE_BATCH, 3 * want // examples.WRITE_BATCH + 5)) if len(kept) < want else ():
+        for batch, (specs, texts) in ahead(self.teacher, write, range(len(written) // examples.WRITE_BATCH, 3 * want // examples.WRITE_BATCH + 5), lambda: -((len(kept) - want) // examples.WRITE_BATCH)) if len(kept) < want else ():
             examples.append_line(raw, {"specs": specs, "texts": texts})
             kept += examples.keep_new([{"text": t, "spec": s} for s, t in zip(specs, texts)], seen)
             tell(len(kept), want)

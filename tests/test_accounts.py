@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -134,6 +135,43 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(got, [(n, n * n) for n in range(10)])
         self.assertLess(len(started), 16)
         self.assertRaises(SystemExit, list, teacher.ahead(Teacher(), lambda n: sys.exit("no"), range(9)))
+
+    def test_ollama_gets_as_many_requests_as_it_does_at_once(self):
+        def server(slots, busiest):
+            free, lock, busy = threading.Semaphore(slots), threading.Lock(), [0]
+
+            def call(url, path, body=None, timeout=900):
+                if path == "/api/tags":
+                    return {"models": [{"name": "m"}]}
+                with lock:
+                    busy[0] += 1
+                    busiest.append(busy[0])
+                start = time.perf_counter()
+                with free:
+                    began = time.perf_counter()
+                    time.sleep(.15)
+                    end = time.perf_counter()
+                with lock:
+                    busy[0] -= 1
+                return {"response": '{"a": 1}', "eval_count": 1, "total_duration": (end - start) * 1e9, "load_duration": 0, "prompt_eval_duration": 0, "eval_duration": (end - began) * 1e9}
+            return call
+        for slots, settled, first in ((1, 1, 2), (2, 2, 4), (4, 4, 4)):
+            busiest = []
+            with mock.patch.object(teacher, "_call", server(slots, busiest)), mock.patch.object(teacher, "find_ollama", lambda address: "http://x"):
+                t = teacher.Ollama("m")
+                got = [r for _, r in teacher.ahead(t, lambda n: (t.ask("p", {}), n)[1], range(24))]
+            self.assertEqual((got, t.at_once, max(busiest), t.tokens, t.open), (list(range(24)), settled, first, 24, 0))
+            self.assertLessEqual(max(busiest[-3:]), settled)
+
+    def test_few_requests_are_wasted_at_the_end(self):
+        class Teacher:
+            at_once = 4
+        started, left = [], [6]
+        for _ in teacher.ahead(Teacher(), started.append, range(50), lambda: left[0]):
+            left[0] -= 1
+            if not left[0]:
+                break
+        self.assertEqual(len(started), 6)
 
     def test_only_the_providers_own_pages_are_shown(self):
         text = "https://evil.example/claude.ai https://claude.ai.evil.example/x https://notclaude.ai/x \x1b[1mhttps://claude.ai/yes\x1b[0m."

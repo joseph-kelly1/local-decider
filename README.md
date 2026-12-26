@@ -29,7 +29,7 @@ local-decider
 
 This opens the app in your browser. It checks your computer, helps you choose a teacher, asks what you want decided, and shows the progress. The first run also downloads the training engine (about 7 GB with an NVIDIA card, 1 GB without). After that, a run takes about 15 to 30 minutes on two V100 GPUs.
 
-**The teacher:** the one tested so far is `gemma4:26b-a4b` in [Ollama](https://ollama.com), which wants about 24 GB of graphics memory. Smaller ones are untested. With an account, your sentence, answers and examples are sent to that provider, and [its rules](SPEC.md#provider-terms-on-training) are yours to check.
+**The teacher:** the one tested so far is `gemma4:26b-a4b` in [Ollama](https://ollama.com), which wants about 24 GB of graphics memory. Smaller ones are untested. If there is memory to spare, start Ollama with `OLLAMA_NUM_PARALLEL=4`: it then writes and labels [up to 1.5 times faster](experiments/parallel/README.md). With an account, your sentence, answers and examples are sent to that provider, and [its rules](SPEC.md#provider-terms-on-training) are yours to check.
 
 ### From the command line
 

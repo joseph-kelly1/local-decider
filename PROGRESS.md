@@ -5,7 +5,7 @@ Newest first.
 ## 2026-12-26
 
 - **On complaints, too, the practice examples are the limit and not the small model.** With 297 real complaints and the topics people gave them, the same model gets 75.6% right, and with 999 it gets **77.9%**. With 300 examples from Gemma it was 65.9% ([details](experiments/deberta/README.md)). Gemma itself gets 76.3%.
-- **Ollama can work 1.5 times faster if it gets 4 requests at once** ([details](experiments/parallel/README.md)). Gemma labels as well as before and needs 1.7 GB more graphics memory. With 2 at once it is 1.3 times faster. The app still sends one at a time, and Ollama has to be set to allow more.
+- **Ollama can work 1.5 times faster if it gets 4 requests at once** ([details](experiments/parallel/README.md)). Gemma labels as well as before and needs 1.7 GB more graphics memory. With 2 at once it is 1.3 times faster. **The app now finds out how many Ollama does at once** and sends that many. Ollama does one unless `OLLAMA_NUM_PARALLEL` is set. With 2 at once a whole run took 13 minutes instead of 16, and the model was as good (92.8% against 93.3% on people's labels).
 
 ## 2026-12-25
 

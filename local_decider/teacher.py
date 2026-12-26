@@ -3,6 +3,7 @@ import ipaddress
 import json
 import os
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -12,6 +13,7 @@ from urllib.parse import urlparse
 
 PREFERRED = ["gemma4:26b-a4b", "gemma4:31b", "qwen3.8:27b", "gpt-oss:120b", "qwen4:35b-a3b", "qwen3.5:9b"]
 CONTEXT = 8192
+MOST_AT_ONCE = 4          # requests at the same time
 LIMIT_WAIT, LIMIT_TRIES = 600, 7 * 24 * 6      # an account whose plan is used up is tried again every 10 minutes, for a week at most
 
 
@@ -114,7 +116,8 @@ class Server:
 
 
 class Ollama(Server):
-    at_once = 1       # requests at the same time
+    waited = False    # has a request ever had to wait for another one?
+    at_once = 2       # requests at the same time; paced() finds out what this Ollama really does
 
     def __init__(self, model=None, address=None):
         super().__init__(address)
@@ -127,13 +130,42 @@ class Ollama(Server):
             if not model:
                 raise SystemExit(f"No recommended teacher is installed. Install one with: ollama pull {PREFERRED[0]}")
         self.model = model
-        self.tokens = 0
+        self.tokens = self.open = 0
+        self.lock, self.times = threading.Lock(), []
+
+    def paced(self, reply, sent, full):
+        """Ollama works on as many requests at once as it was set to, usually one, and lets the others wait. Its replies give away how
+        long that was: the time they don't account for. Send more if nothing waits and fewer if something does. One reply proves
+        little, because reading another request in holds this one up too. Four together do: they came to 0.28 of the work or less
+        when nothing waited, and to 0.56 or more when something did (experiments/parallel).
+        sent: how many were allowed when this one was sent. full: were that many under way?"""
+        if not full or sent != self.at_once or not reply.get("total_duration"):
+            return
+        load, read, write = (reply.get(k) or 0 for k in ("load_duration", "prompt_eval_duration", "eval_duration"))
+        self.times.append((reply["total_duration"] - load - read - write, read + write))
+        if len(self.times) < 4:
+            return
+        waits = sum(t[0] for t in self.times) > .4 * sum(t[1] for t in self.times)
+        self.times = []
+        if waits:
+            self.at_once, self.waited = sent // 2, True
+        elif not self.waited:
+            self.at_once = MOST_AT_ONCE
 
     def ask(self, prompt, schema, seed=0, temperature=0.5):
-        reply = _call(self.url, "/api/generate", {
-            "model": self.model, "prompt": prompt, "format": schema, "stream": False, "think": False, "keep_alive": "10m",
-            "options": {"num_ctx": CONTEXT, "num_thread": max(1, (os.cpu_count() or 2) // 2), "temperature": temperature, "seed": seed}})
-        self.tokens += reply.get("eval_count", 0)
+        with self.lock:
+            self.open += 1
+            sent, under_way = self.at_once, self.open
+        try:
+            reply = _call(self.url, "/api/generate", {
+                "model": self.model, "prompt": prompt, "format": schema, "stream": False, "think": False, "keep_alive": "10m",
+                "options": {"num_ctx": CONTEXT, "num_thread": max(1, (os.cpu_count() or 2) // 2), "temperature": temperature, "seed": seed}}, timeout=900 * under_way)
+        finally:
+            with self.lock:
+                self.open -= 1
+        with self.lock:
+            self.tokens += reply.get("eval_count", 0)
+            self.paced(reply, sent, under_way >= sent > 1)
         if reply.get("done_reason") == "length":
             raise TeacherError("the answer was cut off")
         try:
@@ -175,18 +207,17 @@ def connect(name, address=None):
     return accounts.Account(name) if accounts.is_account(name) else Ollama(name, address)
 
 
-def ahead(teacher, work, items):
-    """(item, work(item)) in order. With an account a few requests run at the same time; Ollama gets one after the other. Whoever
-    stops listening early wastes only the ones already under way."""
-    most = getattr(teacher, "at_once", 1)
-    if most < 2:
+def ahead(teacher, work, items, wanted=lambda: MOST_AT_ONCE):
+    """(item, work(item)) in order, a few at the same time if the teacher can do that. Whoever stops listening early wastes the
+    ones already under way; `wanted` says how many more will probably be needed, so that few are."""
+    if getattr(teacher, "at_once", 1) < 2:
         for item in items:
             yield item, work(item)
         return
-    pool, waiting, items = ThreadPoolExecutor(most), deque(), iter(items)
+    pool, waiting, items = ThreadPoolExecutor(MOST_AT_ONCE), deque(), iter(items)
     try:
         while True:
-            while len(waiting) < most and (item := next(items, waiting)) is not waiting:
+            while len(waiting) < max(1, min(teacher.at_once, wanted())) and (item := next(items, waiting)) is not waiting:
                 waiting.append((item, pool.submit(work, item)))
             if not waiting:
                 return

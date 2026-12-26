@@ -16,10 +16,9 @@ import time
 from pathlib import Path
 
 from . import system
-from .teacher import LimitReached, SignedOut, TeacherError
+from .teacher import MOST_AT_ONCE, LimitReached, SignedOut, TeacherError
 
 ORDER = "Write only what is asked for, from the request alone. Don't use tools, files or the web, and don't ask questions."
-AT_ONCE = 4               # requests at the same time; each one starts the program anew, which takes a few seconds
 ASK_TIMEOUT = 900
 LIMIT = re.compile(r"(usage|rate|session|weekly|hourly|5-hour|daily|plan|quota)\W+(?:\w+\W+)?limit|hit your (?:\w+ )?limit|limit (?:was |is |has been )?(?:reached|exceeded)|quota (?:was |is |has been )?(?:reached|exceeded|exhausted)|too many requests|resource.?exhausted|\b429\b", re.I)
 SIGNED_OUT = re.compile(r"not (?:logged|signed) in|please (?:run /login|sign in|log ?in)|login expired|sign.?in (?:is )?required|unauthori[sz]ed|\b401\b|authentication.?(?:error|failed)", re.I)
@@ -466,7 +465,7 @@ class Account:
 
     def __init__(self, name):
         key, _, model = name.partition(":")
-        self.provider, self.tokens, self.at_once = PROVIDERS[key], 0, AT_ONCE
+        self.provider, self.tokens, self.at_once = PROVIDERS[key], 0, MOST_AT_ONCE      # each request starts the program anew, which takes a few seconds
         status = self.provider.status()
         if not status["signed_in"]:
             raise SystemExit(f"{self.provider.name} isn't connected. Connect it with: local-decider connect {key}")

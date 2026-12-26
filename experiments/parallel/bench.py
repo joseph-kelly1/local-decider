@@ -1,5 +1,5 @@
 """Speed, memory and quality when the teacher gets several requests at once. Called by bench.sh.
-    python3 bench.py <address> <requests at once> <name of this round>
+    python3 bench.py <address> <requests at once, or 0 to let the app find out> <name of this round>
 Every round does the same work through the app's own code: write 8 batches of practice questions, label them blind, and label
 texts that people labelled too (293 questions, 100 long complaints)."""
 import json, random, subprocess, sys, threading, time
@@ -9,7 +9,12 @@ from local_decider import examples, teacher
 from local_decider.store import read_json, read_lines, write_json
 from split import load, split
 url, n, name = sys.argv[1], int(sys.argv[2]), sys.argv[3]; OUT = HERE / "data"; PLANS = HERE.parent / "rules/data/home/projects"
-T = teacher.Ollama("gemma4:26b-a4b", url); T.at_once = n
+T = teacher.Ollama("gemma4:26b-a4b", url); T.at_once, T.waited = (n, True) if n else (T.at_once, False)      # 0: the app finds out by itself; otherwise it stays at n
+seen, paced = [], T.paced
+def record(reply, sent, full):       # what every reply says about its time; the app only acts on it if it may choose
+    seen.append([sent, full] + [round((reply.get(k) or 0) / 1e9, 3) for k in ("total_duration", "load_duration", "prompt_eval_duration", "eval_duration")])
+    if not n: paced(reply, sent, full)
+T.paced = record
 began = time.time(); T.ask("Say hi.", {"type": "object", "properties": {"a": {"type": "string", "maxLength": 9}}, "required": ["a"]}); loading = time.time() - began
 bad, peak, stop = [], [0], threading.Event()
 def log(line):
@@ -36,5 +41,5 @@ for tag, t, most in (("asks", task, None), ("complaints", ctask, 100)):
     rows, _ = load(tag); held = split(tag)[1]; held = held if most is None else sorted(random.Random(3).sample(held, most))
     v, s, k = timed(lambda: labels(t, [rows[i]["text"] for i in held], tag))
     out[tag] = {"seconds": s, "tokens": k, "of": len(held), "right": sum(a == rows[i]["label"] for a, i in zip(v, held)), "answers": v}
-stop.set(); out |= {"peak_gb": round(peak[0], 1), "bad": bad, "total": round(out["write"]["seconds"] + out["asks"]["seconds"] + out["complaints"]["seconds"], 1)}
-write_json(OUT / f"{name}.json", out); (OUT / f"{name}.texts.json").write_text(json.dumps(flat, indent=1)); print(name, json.dumps({k: ({a: b for a, b in x.items() if a != "answers"} if isinstance(x, dict) else x) for k, x in out.items()}), flush=True)
+stop.set(); out |= {"ended_at": T.at_once, "peak_gb": round(peak[0], 1), "bad": bad, "total": round(out["write"]["seconds"] + out["asks"]["seconds"] + out["complaints"]["seconds"], 1)}
+write_json(OUT / f"{name}.json", out); (OUT / f"{name}.times.json").write_text(json.dumps(seen)); (OUT / f"{name}.texts.json").write_text(json.dumps(flat, indent=1)); print(name, json.dumps({k: ({a: b for a, b in x.items() if a != "answers"} if isinstance(x, dict) else x) for k, x in out.items()}), flush=True)
