@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
@@ -137,32 +138,47 @@ class AccountsTest(unittest.TestCase):
         self.assertRaises(SystemExit, list, teacher.ahead(Teacher(), lambda n: sys.exit("no"), range(9)))
 
     def test_ollama_gets_as_many_requests_as_it_does_at_once(self):
-        def server(slots, busiest):
-            free, lock, busy = threading.Semaphore(slots), threading.Lock(), [0]
+        class Server:
+            """An Ollama with a clock of its own, so a busy computer changes nothing. The clock only moves on once the app has dealt with
+            every reply and has sent all it may. Then the lowest number under way is done, in whatever order they came in."""
 
-            def call(url, path, body=None, timeout=900):
-                if path == "/api/tags":
-                    return {"models": [{"name": "m"}]}
-                with lock:
-                    busy[0] += 1
-                    busiest.append(busy[0])
-                start = time.perf_counter()
-                with free:
-                    began = time.perf_counter()
-                    time.sleep(.06)
-                    end = time.perf_counter()
-                with lock:
-                    busy[0] -= 1
-                return {"response": '{"a": 1}', "eval_count": 1, "total_duration": (end - start) * 1e9, "load_duration": 0, "prompt_eval_duration": 0, "eval_duration": (end - began) * 1e9}
-            return call
+            def __init__(self, slots, requests):
+                self.slots, self.requests, self.left, self.now = [0] * slots, requests, requests, 0
+                self.under_way, self.busiest, self.changed = [], [], threading.Condition()
+
+            def all_sent(self):
+                with self.app.lock:
+                    return self.app.tokens == self.requests - self.left and len(self.under_way) >= min(self.app.at_once, self.left)
+
+            def __call__(self, url, path, body=None, timeout=900):
+                if path != "/api/generate":
+                    return {"models": [{"name": "m"}]} if path == "/api/tags" else {}
+                with self.changed:
+                    start, me = self.now, int(body["prompt"])
+                    self.under_way.append(me)
+                    self.busiest.append(len(self.under_way))
+                    looks = 0       # not seconds: a slow disk can hold the app up for long while it saves its number
+                    while min(self.under_way) != me or not self.all_sent():
+                        looks += 1
+                        if looks > 20_000:
+                            raise AssertionError("the app stopped sending requests")
+                        self.changed.wait(.001)
+                    began = max(start, min(self.slots))
+                    self.now = end = self.slots[self.slots.index(min(self.slots))] = began + 60
+                    self.left -= 1
+                    self.under_way.remove(me)
+                    self.changed.notify_all()
+                return {"response": '{"a": 1}', "eval_count": 1, "total_duration": end - start, "load_duration": 0, "prompt_eval_duration": 0, "eval_duration": end - began}
+        # Python's own pool now and then starts a thread too few, and the clock would wait for that request. So each gets a thread of its own
+        threads = mock.patch.object(teacher, "ThreadPoolExecutor", lambda most: mock.Mock(submit=lambda *job: ThreadPoolExecutor(1).submit(*job)))
         for slots, settled, first in ((1, 1, 2), (2, 2, 4), (4, 4, 8)):
-            busiest = []
-            with mock.patch.object(teacher, "_call", server(slots, busiest)), mock.patch.object(teacher, "find_ollama", lambda address: "http://x"), tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": home}):
-                t = teacher.Ollama("m")
-                got = [r for _, r in teacher.ahead(t, lambda n: (t.ask("p", {}), n)[1], range(60))]
+            server = Server(slots, 60)
+            with threads, mock.patch.object(teacher, "_call", server), mock.patch.object(teacher, "find_ollama", lambda address: "http://x"), tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": home}):
+                t = server.app = teacher.Ollama("m")
+                got = [r for _, r in teacher.ahead(t, lambda n: (t.ask(str(n), {}), n)[1], range(60), in_order=False)]      # in order, a late one holds up new ones
                 self.assertEqual(teacher.Ollama("m").at_once, max(2, settled))        # the next run knows it already
-            self.assertEqual((got, t.at_once, max(busiest), t.tokens, t.open), (list(range(60)), settled, first, 60, 0))
-            self.assertLessEqual(max(busiest[-3:]), settled)
+            self.assertEqual((sorted(got), t.at_once, max(server.busiest), t.tokens, t.open), (list(range(60)), settled, first, 60, 0))
+            self.assertLessEqual(max(server.busiest[-3:]), settled)
 
     def test_work_that_nobody_waits_for_sends_nothing_more(self):
         sent, stopped = [], []
