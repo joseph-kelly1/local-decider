@@ -121,7 +121,7 @@ def scorecard(card):
             out.append(f"- Confident on {pct(m['alone_share'])} of examples; matches the teacher on {pct(m['alone_accuracy'])} of those")
         if card.get("short") and card["short"]["use"]:
             out.append(f"- Without a GPU it reads option names only, which is faster: matches the teacher {pct(card['short']['exam'][q['id']]['accuracy'])} of the time")
-        out += [f"- The teacher disagreed with itself on {pct(m['unclear_share'])} of the exam", ""]
+        out += [""] if card.get("rotation") else [f"- The teacher disagreed with itself on {pct(m['unclear_share'])} of the exam", ""]        # it was asked only once
         if q["type"] == "pick":
             out += [f"The options come with each input. Each one is {t['option_is']}. It practised with {t['fewest_options']} to {t['most_options']} at a time.", ""]
             continue
@@ -135,7 +135,8 @@ def scorecard(card):
             out += ["", f"## {title}", ""]
             out += [f"- \"{' '.join(j['text'].split())[:200]}\" → **{j['pick']}** ({pct(j['sure'])} sure)" + ("" if j["right"] else f"; the teacher said {j['answer']}") for j in rows]
     out += ["", "## How it was made", "", f"- {teachers(card)}. Base model: `{card['base']}`",
-            f"- {card['practice']} practice, {card['tuning']} tuning and {card['exam_size']} exam examples; {made_of(card)}" if card["trained"] else "- Not trained: " + card["why_untrained"],
+            f"- {card['practice']} examples; {made_of(card)}. Each was used for practice and for the exam, but always answered by a model that had not practised on it" if card.get("rotation") and card["trained"]
+            else f"- {card['practice']} practice, {card['tuning']} tuning and {card['exam_size']} exam examples; {made_of(card)}" if card["trained"] else "- Not trained: " + card["why_untrained"],
             f"- About {card['ms_each']:.0f} ms per decision on this machine's {'GPU' if card['device'] == 'gpu' else 'processor'}", f"- Time: {card['minutes']:.0f} minutes"]
     if card.get("sources"):
         out += ["", "## Where the real examples came from", "", "Public datasets on Hugging Face, with the licence their publishers state. Only the texts were used, with contact details and names replaced; the teacher gave the answers.", ""]
@@ -152,7 +153,7 @@ def teachers(card):
 
 
 def made_of(card):
-    real, total = sum(card.get("real", {}).values()), card["practice"] + card["tuning"] + card["exam_size"]
+    real, total = sum(card.get("real", {}).values()), card["practice"] + (0 if card.get("rotation") else card["tuning"] + card["exam_size"])
     if not real:
         return "all written by the teacher"
     return f"{real} of them are real texts found online" + ("" if real == total else ", the rest written by the teacher")

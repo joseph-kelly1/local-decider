@@ -95,7 +95,7 @@ class FakeEngine:
     def __init__(self, untrained=.6, trained=.9):
         self.skill, self.trained_times = {"untrained": untrained, "trained": trained}, 0
 
-    def free_gpu(self, teacher, log, size):
+    def free_gpu(self, teacher, log, size, scoring=False):
         return 0, 16
 
     def best_size(self):
@@ -122,9 +122,13 @@ class FakeEngine:
                 rows.append(scores)
             Path(target).write_text(json.dumps({"rows": rows, "ms_each": 1.0}))
 
-    def train(self, data, out, *rest):
+    def train(self, data, out, gpu, free, size, *rest, before=(), after=(), held=()):
         self.trained_times += 1
+        self.score(size, before, gpu, None)
         out.mkdir(exist_ok=True)
+        self.score(out, after, gpu, None)
+        self.score(size, [(a, b) for a, b, _ in held], gpu, None)
+        self.score(out, [(a, c) for a, _, c in held], gpu, None)
 
     def set_temperature(self, run, value):
         (run / "temperature").write_text(str(value))

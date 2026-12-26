@@ -16,6 +16,7 @@ import time
 from pathlib import Path
 
 from . import system
+from .machine import memory_gb
 from .teacher import MOST_AT_ONCE, LimitReached, SignedOut, TeacherError
 
 ORDER = "Write only what is asked for, from the request alone. Don't use tools, files or the web, and don't ask questions."
@@ -465,7 +466,7 @@ class Account:
 
     def __init__(self, name):
         key, _, model = name.partition(":")
-        self.provider, self.tokens, self.at_once = PROVIDERS[key], 0, MOST_AT_ONCE      # each request starts the program anew, which takes a few seconds
+        self.provider, self.tokens, self.at_once = PROVIDERS[key], 0, MOST_AT_ONCE if memory_gb() >= 16 else 4      # each request starts the program anew, which takes a few seconds and some memory
         status = self.provider.status()
         if not status["signed_in"]:
             raise SystemExit(f"{self.provider.name} isn't connected. Connect it with: local-decider connect {key}")

@@ -244,8 +244,8 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
     def best_size(self):
         return engine.best_size(self.gpus)
 
-    def free_gpu(self, teacher, log, size):
-        return engine.free_gpu(teacher if self._tunnel else None, log, size, cards=self.gpus)       # an Ollama here holds no memory over there
+    def free_gpu(self, teacher, log, size, scoring=False):
+        return engine.free_gpu(teacher if self._tunnel else None, log, size, cards=self.gpus, scoring=scoring)       # an Ollama here holds no memory over there
 
     def score(self, model, pairs, gpu, logfile):
         there = str(model)
@@ -257,18 +257,23 @@ rm -rf ~/{HOME}/uv-cache; touch {folder}/ready""", timeout=3600)
         self.files([a for a, _ in pairs])
         names = " ".join(f"$HOME/{self.work}/{Path(x).name}" for pair in pairs for x in pair)
         self.job(f"score {there} {'cpu' if gpu is None else 'cuda'} {names}", gpu, logfile)
+        self.fetch_scores(pairs)
+
+    def fetch_scores(self, pairs):
         for _, out in pairs:
             text = self.patiently(lambda: self.sh(f"cat ~/{self.work}/{shlex.quote(Path(out).name)}"))
             json.loads(text)
             Path(out).write_text(text, encoding="utf-8")
 
-    def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None):
-        self.files([data])
-        said = engine.settings("DATA", "OUT", gpu, free, size, rounds, seed)
-        said = json.dumps(said).replace("DATA", f"$HOME/{self.work}/{data.name}").replace("OUT", f"$HOME/{self.work}/{out.name}.part").replace('"', '\\"')
+    def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None, before=(), after=(), held=()):
+        self.files([data, *[a for a, *_ in (*before, *after, *held)]])
+        there = lambda pairs: [[f"HERE/{Path(x).name}" for x in pair] for pair in pairs]
+        said = engine.settings(f"HERE/{data.name}", f"HERE/{out.name}.part", gpu, free, size, rounds, seed, there(before), there(after), there(held))
+        said = json.dumps(said).replace("HERE/", f"$HOME/{self.work}/").replace('"', '\\"')
         self.job(f'train "{said}"', gpu, logfile, engine.progress(log, on_step), f"rm -rf {out.name} && mv {out.name}.part {out.name}")
         log("  copying the model back")
         self.pull(f"{self.work}/{out.name}", out)
+        self.fetch_scores([*before, *after, *((a, x) for a, *out in held for x in out)])
 
     def files(self, paths):
         self.patiently(lambda: self.sh(f"mkdir -p ~/{self.work}"))

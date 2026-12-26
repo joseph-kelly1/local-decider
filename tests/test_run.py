@@ -4,6 +4,7 @@ import json
 import multiprocessing
 import os
 import random
+import re
 import sys
 import tempfile
 import unittest
@@ -46,6 +47,37 @@ class RunTest(unittest.TestCase):
                 self.assertEqual(card["model"], "trained")
                 self.assertIn("Matches the teacher", (folder / "scorecard.md").read_text())
                 self.assertEqual(card["exam_size"], 30)
+
+    def test_the_fast_way(self):
+        class Plain(FakeTeacher):       # a teacher that is quicker without a strict format, and takes several requests at once
+            at_once, asked, bad = 4, 0, 0
+
+            def plain(self, prompt, most, seed=0, temperature=0):
+                Plain.asked += 1
+                if Plain.asked % 7 == 0:        # sometimes it writes something else
+                    Plain.bad += 1
+                    return "Sure! Here you go."
+                if "one best answer" in prompt:
+                    known, texts = re.findall("^- (.+?): ", prompt, re.M), re.findall(r"^\[(\d+)\] (.*)$", prompt, re.M)
+                    said = [next((k for k in known if f"about-{k}" in t), "?") for _, t in texts]
+                    return "\n".join(f"{n} {a.title()}" for (n, _), a in zip(texts, said))
+                rng = random.Random(prompt)
+                return "\n".join(f"{n}. {' '.join(rng.choices(WORDS, k=8))} about-{a}" for n, a in re.findall(r"^(\d+)\. (.+?)(?:;.*)? \| about", prompt, re.M))
+        for kind, teacher_ in (("choice", FakeTeacher), ("yes_no", Plain), ("scale", Plain), ("two", Plain), ("many", Plain)):
+            with self.subTest(kind):
+                folder = start("sort things", mode="fast", name=f"fast-{kind}")
+                engine, r = FakeEngine(), None
+                r = Run(folder, teacher=teacher_(question=kind, split=0), engine_module=engine)
+                r.p.state["overrides"] = {"practice": 60}
+                r.p.save()
+                card = r.go()
+                rows = {n: [x["text"] for x in store.read_lines(folder / f"{n}.rows.jsonl")] for n in examples.SETS}
+                self.assertEqual((len(rows["practice"]), len(rows["tuning"]), len(rows["exam"])), (60, 20, 40))
+                self.assertEqual(sorted(rows["tuning"] + rows["exam"]), sorted(rows["practice"]))
+                self.assertEqual((card["model"], engine.trained_times, card["rotation"]), ("trained", 1, True))
+                self.assertIn("- 60 examples; all written by the teacher. Each was used", (folder / "scorecard.md").read_text())
+                self.assertEqual(set(store.read_json(folder / "run.json")["done"]), {"plan", "real examples", "practice", "train", "choose", "exam", "card"})
+        self.assertGreater(Plain.bad, 3)
 
     def test_answers_reach_the_teacher_and_are_asked_once(self):
         folder, asked, prompts, stops = start("sort", name="asked"), [], [], []
@@ -106,8 +138,11 @@ class RunTest(unittest.TestCase):
     def test_killed_run_with_changing_options_resumes_to_the_same_result(self):
         self.kill_and_resume("pick")
 
-    def kill_and_resume(self, kind):
-        whole, broken = start("sort", name="whole-" + kind), start("sort", name="broken-" + kind)
+    def test_killed_fast_run_resumes_to_the_same_result(self):
+        self.kill_and_resume("many", "fast")
+
+    def kill_and_resume(self, kind, mode="quick"):
+        whole, broken = (start("sort", mode, name=f"{name}-{kind}") for name in ("whole", "broken"))
         want = run_once(whole, question=kind)
         own, restarts = multiprocessing.get_context("spawn" if sys.platform == "win32" else "fork"), 0
         while not (broken / "scorecard.json").exists():
@@ -183,6 +218,16 @@ class RunTest(unittest.TestCase):
             r.warn_if_slow()
         self.assertEqual(len([m for m in said if "isn't using the graphics card" in m]), 1)
         r.p.unlock()
+
+    def test_a_teacher_that_is_partly_on_the_processor_is_loaded_again(self):
+        for free, on_card, again in ((9, 5, 1), (3, 5, 0), (9, 10, 0)):
+            slow, engine, gone = FakeTeacher(), FakeEngine(), []
+            slow.is_local, slow.loaded, slow.unload = True, lambda: [{"name": slow.model, "size": 10 * 2 ** 30, "size_vram": on_card * 2 ** 30}], gone.append
+            engine.gpus = lambda: [(0, free, 0, 16)]
+            r = Run(start("sort", name=f"partly{free}{on_card}"), teacher=slow, engine_module=engine)
+            r.load_whole()
+            self.assertEqual(len(gone), again)
+            r.p.unlock()
 
     def test_deciding_from_the_command_line(self):
         class Decider:

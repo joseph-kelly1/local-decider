@@ -17,11 +17,15 @@ WORKER = str(Path(__file__).with_name("engine_worker.py"))
 PACKAGES = ["torch==2.8.0", "transformers==5.17.0", "tokenizers==0.23.2", "safetensors==0.8.0", "numpy"]
 # GB of graphics memory needed to train at all, and to train without the slower memory saving (measured, see experiments/deberta)
 NEEDS = {"large": (6, 10), "base": (3, 5)}
+SCORING = {"large": 3.5, "base": 2}
 RAM = 3, 7              # the same for ordinary memory when the processor does the training. With a graphics card it is always about the same
 RATE = {"large": 2e-5, "base": 3e-5}
 BUSY = []               # work that saves something when it is stopped
 MOST_OPTIONS = 10       # with more, an example practises on its answer and some of the others, different ones each round: a third faster and just as good
 
+
+# the fast way (experiments/speed). cut: how many tokens of a long text it practises on; it answers from the whole text
+ROTATION = {"folds": 3, "epochs": 3, "batch": 32, "rate": 5e-5, "most_options": 4, "cut": 96}
 
 # what the person lets training use on this computer; 0 means everything
 LIMITS = {"gpu_gb": 0, "ram_gb": 0, "cores": 0}
@@ -106,9 +110,15 @@ def best_size(cards=None):
     return "large" if max((allowed(g[3]) for g in (cards or gpus)()), default=0) >= NEEDS["large"][0] - .3 else "base"       # an "8 GB" card reports a little less
 
 
-def free_gpu(teacher, log, size, wait=1800, cards=None):
-    """Make room for training. Only ever unloads Ollama models, and only once the GPU is idle. None if no card is big enough."""
-    (least, plenty), cards = NEEDS[size], cards or gpus
+def room_to_load(size):
+    """(card, GB) if the model fits next to whatever is there now and the card is big enough to train it once that is gone."""
+    fits = [g for g in gpus() if g[1] >= SCORING[size] and allowed(g[3]) >= NEEDS[size][1] - .3]
+    return (fits[0][0], allowed(fits[0][3])) if fits else None
+
+
+def free_gpu(teacher, log, size, wait=1800, cards=None, scoring=False):
+    """Make room for training, or only for scoring, which often fits next to the teacher. Only ever unloads Ollama models, and only once the GPU is idle. None if no card is big enough."""
+    (least, plenty), cards = (SCORING[size],) * 2 if scoring else NEEDS[size], cards or gpus
     plenty = max(least, allowed(plenty))
     if max((allowed(g[3]) for g in cards()), default=0) < least - .3:
         return None
@@ -127,7 +137,10 @@ def free_gpu(teacher, log, size, wait=1800, cards=None):
             teacher.unload(name)
         if time.time() > deadline:
             raise SystemExit(f"The GPU has only {free:.1f} GB free and training needs {least} GB. Free some memory and run the same command to continue.")
-        time.sleep(4 if ours else 20)
+        for _ in range(40 if ours else 1):      # it takes Ollama a moment
+            time.sleep(.2 if ours else 20)
+            if ours and cards()[0][1] >= plenty:
+                break
 
 
 # --- running it ------------------------------------------------------------------------------------------------------------
@@ -189,7 +202,7 @@ def epochs(examples):
     return 4 if examples > 600 else 8
 
 
-def settings(data, side, gpu, free, size, rounds, seed):
+def settings(data, side, gpu, free, size, rounds, seed, before=(), after=(), held=()):
     lean = gpu is not None and free < NEEDS[size][1]
     if gpu is None:     # what is worked on at once decides how much ordinary memory it takes; see RAM
         ram = LIMITS["ram_gb"] or RAM[1]
@@ -197,7 +210,9 @@ def settings(data, side, gpu, free, size, rounds, seed):
     else:
         room = {"room": 2048 if lean else 8192}
     return {"data": str(data), "out": str(side), "model": size, "device": "cpu" if gpu is None else "cuda", "epochs": rounds, "rate": RATE[size], "seed": seed,
-            "lean": lean, **room, "freeze": True, "cap_gb": LIMITS["gpu_gb"] if gpu is not None else 0, "most_options": MOST_OPTIONS, "save_every": 600}
+            "lean": lean, **room, "freeze": True, "cap_gb": LIMITS["gpu_gb"] if gpu is not None else 0, "most_options": MOST_OPTIONS, "save_every": 600,
+            "before": [[str(x) for x in pair] for pair in before], "after": [[str(x) for x in pair] for pair in after],
+            **({"held": [[str(x) for x in files] for files in held], **ROTATION, "room": 6144 if room["room"] == 8192 else room["room"]} if held else {})}
 
 
 def progress(log, on_step):
@@ -214,12 +229,14 @@ def progress(log, on_step):
     return read
 
 
-def train(data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None):
-    """Train in a side folder, then rename, so a finished-looking folder is always finished. A stopped training goes on from
+def train(data, out, gpu, free, size, rounds, seed, logfile, log, on_step=lambda done, of: None, before=(), after=(), held=()):
+    """before and after: [(examples file, scores file)] for the model as it is before and after the training, which saves loading it again.
+    held: train in rotation instead; see rotate() in engine_worker.py.
+    Train in a side folder, then rename, so a finished-looking folder is always finished. A stopped training goes on from
     its last safety copy, which long ones make every ten minutes."""
     side = out.with_name(out.name + ".part")
     side.mkdir(exist_ok=True)
-    _run([WORKER, "train", json.dumps(settings(data, side, gpu, free, size, rounds, seed))], gpu, logfile, progress(log, on_step))
+    _run([WORKER, "train", json.dumps(settings(data, side, gpu, free, size, rounds, seed, before, after, held))], gpu, logfile, progress(log, on_step))
     shutil.rmtree(out, ignore_errors=True)
     system.patiently(lambda: side.rename(out))
 

@@ -2,7 +2,7 @@
 import json
 import re
 
-from .teacher import ask_checked
+from .teacher import Aside, ask_checked
 
 TEXT = {"type": "string"}
 MAX_OPTIONS = 40
@@ -222,13 +222,17 @@ One input is: {task['input_is']}, written by {task['written_by']}.
     return ask_checked(teacher, prompt, schema, check, seed, 0.6, log)
 
 
-def make_plan(teacher, sentence, seed=1, log=print):
+def make_plan(teacher, sentence, seed=1, log=print, begun=None):
+    """begun(the first draft): with this, the parts that don't depend on each other are done at the same time, and whoever asked can begin with the draft."""
     first = draft(teacher, sentence, seed, log)
+    if begun:
+        begun(json.loads(json.dumps(first)))
+        varied = Aside(variety, teacher, sentence, json.loads(json.dumps(first)), seed + 20, log)
     problems, task = review(teacher, sentence, first, seed + 1, log)
     task = put_back_lost(teacher, sentence, json.loads(json.dumps(first)), task, seed + 5, log)
     for i, q in enumerate(task["questions"]):
         q["options"] = describe(teacher, sentence, task, q, seed + 10 + i, log)
-    task["variety"] = variety(teacher, sentence, task, seed + 20, log)
+    task["variety"] = varied.result() if begun else variety(teacher, sentence, task, seed + 20, log)
     task["sentence"] = sentence
     task["review"] = {"problems": problems, "first_draft": first}
     return task

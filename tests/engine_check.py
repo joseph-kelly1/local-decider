@@ -15,7 +15,7 @@ def parts_learn_the_same_as_the_whole():
     grads = []
     for room in (4096, 40):       # everything together, then only two options at a time
         m = w.Model("base", "cpu"); t = w.Trainer(m, {**A, "room": room})      # without dropout, so that the two can be compared
-        loss = sum(t.learn(g, 4) for g in t.groups([w.prepared(m, r, None, 0) for r in ROWS[:4]]))
+        loss = sum(t.learn(g, 4) for g in w.grouped([w.prepared(m.pairs(r), r, None, 0) for r in ROWS[:4]], room))
         grads.append((loss, m.net.classifier.weight.grad.clone(), m.net.deberta.encoder.layer[0].attention.self.query_proj.weight.grad.clone()))
     assert abs(grads[0][0] - grads[1][0]) < 1e-4, grads
     for a, b in zip(grads[0][1:], grads[1][1:]): assert torch.allclose(a, b, atol=1e-5, rtol=1e-3), (a - b).abs().max()
@@ -62,5 +62,26 @@ def two_questions_are_both_learned():
     shutil.rmtree(d); assert right == {"topic": 4, "mood": 4}, right
 
 
-for check in [globals()[sys.argv[1]]] if sys.argv[1:] else [parts_learn_the_same_as_the_whole, stopped_training_ends_the_same, long_text_is_an_error_and_no_text_comes_out, two_questions_are_both_learned]:
+def rotation_learns_and_can_be_stopped():
+    d = Path(tempfile.mkdtemp()); got = []       # the team names mean nothing, so only training can teach them
+    rows = [{"text": f"{words} {n}", "questions": {"q": {"ask": "Which team?", "options": {"team A": None, "team B": None}, "answer": team}}} for n in range(8) for words, team in (("I was charged twice", "team B"), ("My parcel is late", "team A"))]
+    (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    for name, stop in (("whole", False), ("broken", True)):
+        files = [str(d / f"{name}.{x}.json") for x in ("before", "after")]
+        a = json.dumps({**A, "epochs": 6, "batch": 6, "folds": 2, "most_options": 4, "cut": 5, "rate": 1e-4, "data": str(d / "rows.jsonl"), "out": str(d / name), "save_every": 0, "held": [[str(d / "rows.jsonl"), *files]]})
+        run = lambda: subprocess.Popen([sys.executable, w.__file__, "train", a], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); p = run()
+        for line in p.stdout:
+            if stop and line.startswith("step 14/"): p.terminate()
+        p.wait()
+        if stop:
+            assert p.returncode, "it wasn't stopped"
+            p = run(); out = p.stdout.read(); assert "continuing with round 2" in out and p.wait() == 0, out
+        own = json.load(open(files[1]))["rows"]; m = w.Model(str(d / name), "cpu"); new = [m.scores(m.pairs(r)) for r in rows[:4]]
+        assert sum(max(s["q"], key=s["q"].get) == r["questions"]["q"]["answer"] for s, r in zip(own, rows)) >= 14, own
+        assert [x[0] > x[1] for x in new] == [False, True] * 2, new
+        got.append(new)
+    shutil.rmtree(d); assert all(abs(x - y) < .02 for a, b in zip(*got) for x, y in zip(a, b)), got
+
+
+for check in [globals()[sys.argv[1]]] if sys.argv[1:] else [parts_learn_the_same_as_the_whole, stopped_training_ends_the_same, long_text_is_an_error_and_no_text_comes_out, two_questions_are_both_learned, rotation_learns_and_can_be_stopped]:
     start = time.time(); check(); print("ok", check.__name__, round(time.time() - start), "s", flush=True)

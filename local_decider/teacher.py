@@ -8,12 +8,14 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from urllib.parse import urlparse
+
+from .store import home, read_json, write_json
 
 PREFERRED = ["gemma4:26b-a4b", "gemma4:31b", "qwen3.8:27b", "gpt-oss:120b", "qwen4:35b-a3b", "qwen3.5:9b"]
 CONTEXT = 8192
-MOST_AT_ONCE = 4          # requests at the same time
+MOST_AT_ONCE = 16         # requests at the same time
 LIMIT_WAIT, LIMIT_TRIES = 600, 7 * 24 * 6      # an account whose plan is used up is tried again every 10 minutes, for a week at most
 
 
@@ -130,42 +132,78 @@ class Ollama(Server):
             if not model:
                 raise SystemExit(f"No recommended teacher is installed. Install one with: ollama pull {PREFERRED[0]}")
         self.model = model
+        self.at_once = max(self.at_once, min(MOST_AT_ONCE, read_json(home() / "at-once.json", {}).get(f"{self.url} {model}", 0)))
         self.tokens = self.open = 0
-        self.lock, self.times = threading.Lock(), []
+        self.lock, self.times = threading.Condition(), []
+        self.context = self.kept_context()
+        # With other options than these Ollama loads the model again, which takes many seconds. So they stay the same, and are few
+        self.loading = {"num_ctx": self.context, **({"draft_num_predict": 0} if self.drafts() else {})}
 
-    def paced(self, reply, sent, busy):
+    def drafts(self):
+        """Some models come with a smaller one that guesses ahead. That helps one request alone and makes many at once four times slower."""
+        try:
+            return "draft_num_predict" in (_call(self.url, "/api/show", {"model": self.model}, timeout=30).get("parameters") or "")
+        except (TeacherError, AttributeError):
+            return False
+
+    def kept_context(self):
+        """Another context size makes Ollama load the model again, so one that is there already keeps its own if that is enough."""
+        try:
+            return next((m["context_length"] for m in self.loaded() if m["name"].split(":latest")[0] == self.model.split(":latest")[0] and m.get("context_length", 0) >= CONTEXT), CONTEXT)
+        except (TeacherError, KeyError, TypeError):
+            return CONTEXT
+
+    def paced(self, reply, sent, under_way):
         """Ollama works on as many requests at once as it was set to, usually one, and lets the others wait. Its replies give away how
-        long that was: the time they don't account for. Send more if nothing waits and fewer if something does. One reply proves
-        little, because reading another request in holds this one up too. Four together do: they came to 0.28 of the work or less
-        when nothing waited, and to 0.56 or more when something did (experiments/parallel).
-        sent: how many were allowed when this one was sent. busy: were more than half of that many under way?"""
-        if not busy or sent != self.at_once or not reply.get("total_duration"):
+        long that was: the time they don't account for. Send twice as many if nothing waits and half as many if something does. One reply
+        proves little, because reading another request in holds this one up too, and neither do the first ones after a change, which find
+        Ollama idle. If it can only do half as many, a request that finds all others under way waits about
+        as long as it is worked on, and one that finds fewer waits less.
+        sent: how many were allowed when this one was sent. under_way: how many there were then, with this one."""
+        crowd = 2 * under_way / sent - 1
+        if sent < 2 or crowd <= 0 or sent != self.at_once or not reply.get("total_duration"):
             return
         load, read, write = (reply.get(k) or 0 for k in ("load_duration", "prompt_eval_duration", "eval_duration"))
-        self.times.append((reply["total_duration"] - load - read - write, read + write))
-        if len(self.times) < 4:
+        self.times.append((reply["total_duration"] - load - read - write, crowd * (read + write)))
+        if len(self.times) < sent + max(4, sent):
             return
-        waits = sum(t[0] for t in self.times) > .4 * sum(t[1] for t in self.times)
+        waits = sum(t[0] for t in self.times[sent:]) > .7 * sum(t[1] for t in self.times[sent:])
         self.times = []
         if waits:
             self.at_once, self.waited = sent // 2, True
         elif not self.waited:
-            self.at_once = MOST_AT_ONCE
+            self.at_once = min(MOST_AT_ONCE, 2 * sent)
+        if self.at_once != sent:        # the next run begins with that
+            home().mkdir(parents=True, exist_ok=True)
+            write_json(home() / "at-once.json", {**read_json(home() / "at-once.json", {}), f"{self.url} {self.model}": self.at_once})
 
-    def ask(self, prompt, schema, seed=0, temperature=0.5):
+    def _reply(self, prompt, seed, temperature, more, options):
+        """Different parts of a run can ask at the same time; together they never send more than Ollama can do at once."""
         with self.lock:
+            self.lock.wait_for(lambda: self.open < self.at_once)
             self.open += 1
             sent, under_way = self.at_once, self.open
         try:
             reply = _call(self.url, "/api/generate", {
-                "model": self.model, "prompt": prompt, "format": schema, "stream": False, "think": False, "keep_alive": "10m",
-                "options": {"num_ctx": CONTEXT, "num_thread": max(1, (os.cpu_count() or 2) // 2), "temperature": temperature, "seed": seed}}, timeout=900 * under_way)
+                "model": self.model, "prompt": prompt, "stream": False, "think": False, "keep_alive": "10m", **more,
+                "options": {**self.loading, "temperature": temperature, "seed": seed, **options}}, timeout=900 * under_way)
         finally:
             with self.lock:
                 self.open -= 1
+                self.lock.notify_all()
         with self.lock:
             self.tokens += reply.get("eval_count", 0)
-            self.paced(reply, sent, under_way > sent / 2 >= 1)
+            self.paced(reply, sent, under_way)
+            self.lock.notify_all()
+        return reply
+
+    def plain(self, prompt, most, seed=0, temperature=0.5):
+        """Ordinary text of at most that many tokens. Ollama checks a strict format word by word on the processor, which takes it two to
+        five times longer than writing without one (experiments/speed). So whoever asks checks the answer."""
+        return self._reply(prompt, seed, temperature, {}, {"num_predict": most})["response"]
+
+    def ask(self, prompt, schema, seed=0, temperature=0.5):
+        reply = self._reply(prompt, seed, temperature, {"format": schema}, {})
         if reply.get("done_reason") == "length":
             raise TeacherError("the answer was cut off")
         try:
@@ -201,15 +239,45 @@ def ask_checked(teacher, prompt, schema, check, seed, temperature, log=print, tr
     raise SystemExit("The teacher kept giving unusable answers. Everything so far is saved; run the same command to continue.")
 
 
+def tried(teacher, *request):
+    """A plain answer, or nothing if that went wrong. The strict request that follows then deals with it."""
+    try:
+        return teacher.plain(*request)
+    except TeacherError:
+        return ""
+
+
 def connect(name, address=None):
     """The teacher with this name: "claude:opus" is an account, anything else a model in Ollama."""
     from . import accounts
     return accounts.Account(name) if accounts.is_account(name) else Ollama(name, address)
 
 
-def ahead(teacher, work, items, wanted=lambda: MOST_AT_ONCE):
+class Aside:
+    """Work that goes on next to something else. result() waits for it and passes on what went wrong. It never holds up the end of the program."""
+
+    def __init__(self, work, *args):
+        self.work, self.args, self.got, self.error = work, args, None, None
+        self.thread = threading.Thread(target=self._go, daemon=True)
+        self.thread.start()
+
+    def _go(self):
+        try:
+            self.got = self.work(*self.args)
+        except BaseException as error:      # a run that has to end says so with SystemExit
+            self.error = error
+
+    def result(self):
+        self.thread.join()
+        if self.error:
+            raise self.error
+        return self.got
+
+
+def ahead(teacher, work, items, wanted=lambda: MOST_AT_ONCE, in_order=True):
     """(item, work(item)) in order, a few at the same time if the teacher can do that. Whoever stops listening early wastes the
-    ones already under way; `wanted` says how many more will probably be needed, so that few are."""
+    ones already under way; `wanted` says how many more will probably be needed, so that few are. Without `in_order`
+    the first one to be ready comes first, so a slow one holds up nothing."""
     if getattr(teacher, "at_once", 1) < 2:
         for item in items:
             yield item, work(item)
@@ -221,7 +289,10 @@ def ahead(teacher, work, items, wanted=lambda: MOST_AT_ONCE):
                 waiting.append((item, pool.submit(work, item)))
             if not waiting:
                 return
-            item, job = waiting.popleft()
+            if not in_order:
+                wait([job for _, job in waiting], return_when=FIRST_COMPLETED)
+            item, job = first = next((x for x in waiting if in_order or x[1].done()))
+            waiting.remove(first)
             yield item, job.result()
     finally:
         pool.shutdown(wait=False, cancel_futures=True)

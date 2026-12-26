@@ -317,7 +317,7 @@ def make(q):
         name = f"{base}-{n}"
     judged = machine.judge(facts(s["remote"]), s["limits"])
     change_settings({"search": bool(q.get("search", True))})
-    folder = start(sentence, "quick", name, s["teacher"], no_search=not q.get("search", True), lead=s["lead"], limits=s["limits"], remote=s["remote"],
+    folder = start(sentence, "fast", name, s["teacher"], no_search=not q.get("search", True), lead=s["lead"], limits=s["limits"], remote=s["remote"],
                    ollama_there=bool(s["remote"] and s["ollama_there"]), training_guess=60 * judged["minutes"], size=judged["size"])
     jobs.begin(folder, "questions")
     return project(name)

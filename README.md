@@ -27,9 +27,9 @@ uv tool install git+https://github.com/joseph-kelly1/local-decider
 local-decider
 ```
 
-This opens the app in your browser. It checks your computer, helps you choose a teacher, asks what you want decided, and shows the progress. The first run also downloads the training engine (about 7 GB with an NVIDIA card, 1 GB without). After that, a run takes about 15 to 30 minutes on two V100 GPUs.
+This opens the app in your browser. It checks your computer, helps you choose a teacher, asks what you want decided, and shows the progress. The first run also downloads the training engine (about 7 GB with an NVIDIA card, 1 GB without). After that, a run takes [about 3 minutes](experiments/speed/README.md) on two V100 GPUs with Ollama set up for speed, and 7 to 12 if the processor does the training.
 
-**The teacher:** the one tested so far is `gemma4:26b-a4b` in [Ollama](https://ollama.com), which wants about 24 GB of graphics memory. Smaller ones are untested. If there is memory to spare, start Ollama with `OLLAMA_NUM_PARALLEL=4`: it then writes and labels [up to 1.5 times faster](experiments/parallel/README.md). With an account, your sentence, answers and examples are sent to that provider, and [its rules](SPEC.md#provider-terms-on-training) are yours to check.
+**The teacher:** we tested three in [Ollama](https://ollama.com). `gemma4:26b-a4b` wants about 24 GB of graphics memory, `gemma4:26b-a4b-it-qat` about 16 and does as well. `gemma4:e4b` is much smaller, and its models were 0 to 5 points less accurate. Start Ollama with `OLLAMA_NUM_PARALLEL=4` or more if there is memory to spare; [these settings](experiments/speed/README.md#settings-for-ollama-that-matter) make it faster still. With an account, your sentence, answers and examples are sent to that provider, and [its rules](SPEC.md#provider-terms-on-training) are yours to check.
 
 ### From the command line
 
@@ -41,7 +41,7 @@ local-decider show <name>                               # the scorecard
 local-decider connect claude                            # or chatgpt, google
 ```
 
-It asks its questions first, then needs nothing from you. `--no-questions` lets it guess, `--mode full` makes four times the examples, `--no-search` keeps it from looking for examples online, and `--lead` names a stronger model to lead.
+It asks its questions first, then needs nothing from you. `--no-questions` lets it guess, `--examples 300` is quicker and a little less accurate, `--mode quick` is the older, slower way with a separate exam, `--mode full` makes four times its examples, `--no-search` keeps it from looking for examples online, and `--lead` names a stronger model to lead.
 
 **Experimental:** options that change with each input, such as "Pick the best reply from the suggested replies." The app notices this from the sentence, and you give the options with each text. These models are [not good enough to rely on yet](experiments/m2/README.md).
 

@@ -149,18 +149,19 @@ class AccountsTest(unittest.TestCase):
                 start = time.perf_counter()
                 with free:
                     began = time.perf_counter()
-                    time.sleep(.1)
+                    time.sleep(.06)
                     end = time.perf_counter()
                 with lock:
                     busy[0] -= 1
                 return {"response": '{"a": 1}', "eval_count": 1, "total_duration": (end - start) * 1e9, "load_duration": 0, "prompt_eval_duration": 0, "eval_duration": (end - began) * 1e9}
             return call
-        for slots, settled, first in ((1, 1, 2), (2, 2, 4), (4, 4, 4)):
+        for slots, settled, first in ((1, 1, 2), (2, 2, 4), (4, 4, 8)):
             busiest = []
-            with mock.patch.object(teacher, "_call", server(slots, busiest)), mock.patch.object(teacher, "find_ollama", lambda address: "http://x"):
+            with mock.patch.object(teacher, "_call", server(slots, busiest)), mock.patch.object(teacher, "find_ollama", lambda address: "http://x"), tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": home}):
                 t = teacher.Ollama("m")
-                got = [r for _, r in teacher.ahead(t, lambda n: (t.ask("p", {}), n)[1], range(32))]
-            self.assertEqual((got, t.at_once, max(busiest), t.tokens, t.open), (list(range(32)), settled, first, 32, 0))
+                got = [r for _, r in teacher.ahead(t, lambda n: (t.ask("p", {}), n)[1], range(60))]
+                self.assertEqual(teacher.Ollama("m").at_once, max(2, settled))        # the next run knows it already
+            self.assertEqual((got, t.at_once, max(busiest), t.tokens, t.open), (list(range(60)), settled, first, 60, 0))
             self.assertLessEqual(max(busiest[-3:]), settled)
 
     def test_few_requests_are_wasted_at_the_end(self):

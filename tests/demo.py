@@ -35,11 +35,11 @@ class Teacher(FakeTeacher):
 
 
 class Engine(FakeEngine):
-    def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step):
+    def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step, **scores):
         for i in range(100):
             time.sleep(SPEED)
             on_step(i + 1, 100)
-        super().train(data, out)
+        super().train(data, out, gpu, free, size, **scores)
         (out / "decider.json").write_text("{}")
 
 

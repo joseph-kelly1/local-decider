@@ -135,3 +135,11 @@ def about(minutes):
 
 if __name__ == "__main__":
     print(json.dumps(look(os.path.expanduser(sys.argv[1] if len(sys.argv) > 1 else "~"))))
+
+
+def memory_gb():
+    """This computer's memory. 8 if it won't say, as on Windows, where asking takes longer."""
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    except (AttributeError, ValueError, OSError):
+        return 8

@@ -16,8 +16,14 @@ def find(name):
     return folder
 
 
+def enough(text):
+    if not text.isdigit() or not 100 <= int(text) <= 5000:
+        raise argparse.ArgumentTypeError("choose between 100 and 5000")
+    return int(text)
+
+
 def make(a):
-    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size, a.no_search, a.lead)
+    folder = start(a.sentence, a.mode, a.name, a.teacher, a.seed, a.always_train, a.size, a.no_search, a.lead, **({"overrides": {"practice": a.examples}} if a.examples else {}))
     finish(folder, a)
 
 
@@ -172,7 +178,8 @@ def main(words=None):
     p.set_defaults(run=lambda a: jobs.work(a.name, a.what))
     p = sub.add_parser("make", help="make a decision model from one sentence")
     p.add_argument("sentence")
-    p.add_argument("--mode", choices=MODES, default="quick", help="quick: 300 practice examples; full: 1,200")
+    p.add_argument("--mode", choices=MODES, default="fast", help="fast: a few minutes, with one set of 450 examples for practice and exam in turns; quick: separate sets, 300 practice examples; full: 1,200")
+    p.add_argument("--examples", type=enough, help="how many practice examples. In fast mode 300 instead of 450 saves about a quarter of the time and costs about a point of accuracy")
     p.add_argument("--name", help="project name (default: from the sentence)")
     p.add_argument("--teacher", help="the model that writes and labels the examples: one in Ollama, or an account such as claude:sonnet")
     p.add_argument("--lead", help="a stronger model that asks the questions, plans and checks the teacher's work (default: the teacher)")

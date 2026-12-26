@@ -146,6 +146,10 @@ def main():
     right = [max(r["q"], key=r["q"].get) == x["questions"]["q"]["answer"] for r, x in zip(store.read_json(d / "scores.json")["rows"], ROWS)]
     say(f"scored there: {sum(right)} of {len(right)} right")
     assert sum(right) > 20
+    held = [(d / "rows.jsonl", d / "untrained.json", d / "own.json")]
+    there.train(d / "rows.jsonl", d / "turns", None, 0, "base", 3, 1, log, say, held=held)
+    assert all(len(store.read_json(x)["rows"]) == len(ROWS) for x in held[0][1:]) and any((d / "turns").iterdir())
+    say("trained in turns there, and its answers came back")
     there.tidy()
     assert there.sh(f"ls ~/{remote.HOME}/work").strip() == ""
     there.forget()

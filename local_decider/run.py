@@ -5,18 +5,21 @@ import time
 
 from . import ask, engine, examples, find, pick, plan, remote, report, timing
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
-from .teacher import MOST_AT_ONCE, Server, TeacherError, ahead, connect
+from .teacher import MOST_AT_ONCE, Aside, Server, TeacherError, ahead, connect
 
-MODES = {   # examples per set
+MODES = {   # examples per set. "fast" has one set for everything, see Run.fast; where that can't be done it works like "quick"
+    "fast": {"practice": 300, "tuning": 200, "exam": 300},
     "quick": {"practice": 300, "tuning": 200, "exam": 300},
     "full": {"practice": 1200, "tuning": 200, "exam": 500},
 }
+PILE = 450
 GOOD_ENOUGH = .95      # an untrained model that already matches the teacher this often isn't trained
 TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
 REWRITES = 2
 TOP_UPS = 2            # extra rounds for answers that came out short
 RARE = .04             # stop looking for an answer once fewer of the texts than this have it
 CHECKED, AGREE = 40, .9        # the lead model labels this many of the helper's examples again; below this agreement it labels everything itself
+LOOK_FAST = 1.5       # the same for the fast way
 SEARCH_MOST = 3        # look through at most this many real texts for every one needed
 BLOCKED = (lambda dataset, texts: False), frozenset()      # experiments keep their exam's own datasets and texts out with this
 
@@ -27,7 +30,7 @@ class Run:
         self.p = Project(folder)
         self.p.lock()
         self.address, self.restore, self._teacher, self._lead, self.engine, self.answer = address, restore, teacher, lead, engine_module, answer
-        self._ollama, self._slow = False, False
+        self._ollama, self._slow, self.early, self.loading = False, False, None, None
         if self.engine is engine:
             engine.LIMITS.update(self.p.state.get("limits") or {})
             if self.p.state.get("remote"):
@@ -80,7 +83,7 @@ class Run:
         p, task = self.p, task or self.task
         if self.p.state.get("lead_labels"):
             return examples.label_all(self.lead, task, texts, path.with_suffix(".lead.jsonl"), seed, p.log, 1, options, self.telling("answered"))
-        votes = examples.label_all(self.teacher, task, texts, path, seed, p.log, options=options, tell=self.telling("answered"))
+        votes = examples.label_all(self.teacher, task, texts, path, seed, p.log, 1 if self.fast else examples.VOTES, options=options, tell=self.telling("answered"))
         unsure = [i for i, v in enumerate(votes) if any(len(set(x)) > 1 for x in v.values())]
         if self.two and unsure:
             p.log(f"  the lead model settles {len(unsure)} doubtful ones")
@@ -92,20 +95,20 @@ class Run:
         """One answer from the lead model for some of the texts."""
         return examples.label_all(self.lead, task or self.task, [texts[i] for i in which], path.with_suffix(".second.jsonl"), seed + 77, self.p.log, 1, options and [options[i] for i in which])
 
-    def check_helper(self):
+    def check_helper(self, name="tuning"):
         """Compare the two models on examples the helper was sure about. If they differ too often, the lead model labels from now on."""
-        rows = self.rows("tuning")
+        rows = self.rows(name)
         some = random.Random(self.p.state["seed"]).sample([r for r in rows if all(r["clear"].values())] or rows, k=min(CHECKED, len(rows), sum(all(r["clear"].values()) for r in rows) or len(rows)))
         options = [r["options"] for r in some] if pick.is_pick(self.task) else None
-        mine = self.second([r["text"] for r in some], self.p.path("helper.check.jsonl"), self.seed("tuning") + 8000, range(len(some)), options)
+        mine = self.second([r["text"] for r in some], self.p.path("helper.check.jsonl"), self.seed(name) + 8000, range(len(some)), options)
         agree = sum(all(v[k][0] == a for k, a in r["answers"].items()) for r, v in zip(some, mine)) / len(some)
         self.p.log(f"  the two models agree on {agree:.0%} of {len(some)} examples")
         if agree < AGREE:
             self.p.log("  that's too little, so the lead model labels all the examples itself")
             self.p.state["lead_labels"] = True
             self.p.save()
-            votes = self.label([r["text"] for r in rows], self.p.path("tuning.again.jsonl"), self.seed("tuning") + 8500, [r["options"] for r in rows] if pick.is_pick(self.task) else None)
-            write_jsonl(self.p.path("tuning.rows.jsonl"), [{**r, **self.settled(self.task, v, r.get("options"))} for r, v in zip(rows, votes)])
+            votes = self.label([r["text"] for r in rows], self.p.path(f"{name}.again.jsonl"), self.seed(name) + 8500, [r["options"] for r in rows] if pick.is_pick(self.task) else None)
+            write_jsonl(self.p.path(f"{name}.rows.jsonl"), [{**r, **self.settled(self.task, v, r.get("options"))} for r, v in zip(rows, votes)])
         return {"agree": round(agree, 3), "of": len(some)}
 
     def warn_if_slow(self):
@@ -117,6 +120,18 @@ class Run:
                 self._slow = True
                 self.p.log("  careful: Ollama isn't using the graphics card, so this will be very slow. Restarting Ollama usually helps; this run can be stopped and continued.")
         except TeacherError:
+            pass
+
+    def load_whole(self):
+        """If memory was short when Ollama loaded the teacher, part of it runs on the processor, several times slower, and it stays there.
+        So if there is room for all of it now, Ollama lets go of it, and loads it again for the next request."""
+        try:
+            for m in self.teacher.loaded() if getattr(self.teacher, "is_local", False) else ():
+                missing = (m.get("size", 0) - m.get("size_vram", 0)) / 2 ** 30
+                if m["name"] == self.teacher.model and m["size"] and missing > .05 * m["size"] / 2 ** 30 and sum(g[1] - 1 for g in self.engine.gpus()) > 1.2 * missing + 1:
+                    self.p.log("  part of the teacher runs on the processor, which is slow; loading it again")
+                    self.teacher.unload(m["name"])
+        except (TeacherError, KeyError):
             pass
 
     def step(self, name, title, work):
@@ -139,7 +154,17 @@ class Run:
 
     @property
     def settings(self):
-        return {**MODES[self.p.state["mode"]], **self.p.state.get("overrides", {})}
+        return {**({"practice": PILE} if self.fast else MODES[self.p.state["mode"]]), **self.p.state.get("overrides", {})}
+
+    @property
+    def fast(self):
+        """The fast way: one pile of examples instead of three sets, each labelled once. The model is trained three times on two thirds
+        of it and answers the other third, so all of them are practice and all of them are exam (experiments/speed)."""
+        return self.p.state["mode"] == "fast" and not self.changing()
+
+    @property
+    def sets(self):
+        return ("practice",) if self.fast else examples.SETS
 
     @property
     def size(self):
@@ -184,8 +209,21 @@ class Run:
         sentence, seed, changing = self.p.state["sentence"], self.seed("plan") + 1, self.changing()
         answers = self.p.state.get("answers", [])
         wanted = ask.request(sentence, answers)
-        task = (pick if changing else plan).make_plan(self.lead, wanted, seed, self.p.log)
+        started = {}
+
+        def begun(first):       # the search and the ideas for examples need no more than the draft, unless the review changes the answers
+            first.update(sentence=sentence, request=wanted, answers=answers)
+            started.update(names=[examples.names(q) for q in first["questions"]], ideas=Aside(self.think_of_ideas, first))
+            if not self.p.state.get("no_search") and not self.p.path("sources.json").exists():
+                started["search"] = Aside(self.search, first)
+        task = pick.make_plan(self.lead, wanted, seed, self.p.log) if changing else plan.make_plan(self.lead, wanted, seed, self.p.log, begun if self.fast and getattr(self.lead, "at_once", 1) > 1 else None)
         task.update(sentence=sentence, request=wanted, answers=answers)
+        if started:
+            started["ideas"].result()
+            if started["names"] == [examples.names(q) for q in task["questions"]]:
+                self.early = started.get("search")
+            else:
+                self.p.path("situations.jsonl").unlink(missing_ok=True)
         write_json(self.p.path("task.json"), task)
         if changing:
             self.p.log(f"  {task['questions'][0]['instructions']}  [options come with each input]")
@@ -193,13 +231,20 @@ class Run:
         for q in task["questions"]:
             self.p.log(f"  {q['instructions']}  [{' / '.join(examples.names(q))}]")
 
+    def search(self, task):
+        return find.sources(self.lead, task, wanted_words(self.p.state), self.seed("plan") + 700, self.p.log, BLOCKED[0], self.teacher, 12 if self.fast else None)
+
+    def think_of_ideas(self, task):
+        self.p.path("situations.jsonl").unlink(missing_ok=True)      # from a plan that was stopped halfway
+        examples.write_situations(self.teacher, task, self.p.path("situations.jsonl"), 20, self.seed("plan") + 500, self.p.log)
+
     def situations(self, only=None):
         """Ideas for what the teacher writes about. Made when they are first needed, and only for the answers that need them."""
         question = self.task["questions"][0]
         if pick.is_pick(self.task):     # an input and its twin share a situation, and about four examples share one in all
-            per_area = max(20, round(sum(self.settings[s] for s in examples.SETS) / 4 / len(self.task["areas"])))
+            per_area = max(20, round(sum(self.settings[s] for s in self.sets) / 4 / len(self.task["areas"])))
             return pick.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), min(80, per_area), self.seed("plan") + 500, self.p.log)
-        need = sum(self.settings[s] for s in examples.SETS) / len(question["options"])
+        need = sum(self.settings[s] for s in self.sets) / len(question["options"])
         per_option = min(80, max(20, round(need / 5)))   # about five examples share a situation, written in different forms
         examples.write_situations(self.teacher, self.task, self.p.path("situations.jsonl"), per_option, self.seed("plan") + 500, self.p.log, only)
 
@@ -211,10 +256,10 @@ class Run:
             return {"found": 0}
         try:
             if not p.path("sources.json").exists():
-                write_json(p.path("sources.json"), find.sources(self.lead, task, wanted_words(p.state), seed, p.log, BLOCKED[0], self.teacher))
-            chosen, need = read_json(p.path("sources.json")), sum(s[n] for n in examples.SETS)
+                write_json(p.path("sources.json"), self.early.result() if self.early else self.search(task))
+            chosen, need = read_json(p.path("sources.json")), sum(s[n] for n in self.sets)
             if chosen and not p.path("pool.jsonl").exists():
-                write_jsonl(p.path("pool.jsonl"), find.pool(chosen, SEARCH_MOST * need, seed, BLOCKED[1]))
+                write_jsonl(p.path("pool.jsonl"), find.pool(chosen, max(need, -(-SEARCH_MOST * need // len(chosen))), seed, BLOCKED[1]))
         except find.Offline as error:
             p.log(f"  can't reach the public datasets ({error}); the teacher writes everything")
             return {"found": 0}
@@ -225,10 +270,11 @@ class Run:
         kept = texts[:need] if pick.is_pick(task) else self.sort_real(texts, need, seed)
         if not kept:
             return {"found": 0, "looked_at": len(texts)}
-        kept = find.hide_names(self.teacher, kept, seed + 900, p.log)
+        if not self.fast:       # there it happens next to the writing, see make()
+            kept = find.hide_names(self.teacher, kept, seed + 900, p.log)
         # dealt out like cards, answer by answer, so that every set gets its part of each
         kept = sorted(enumerate(kept), key=lambda x: (x[1].get("first", ""), x[0]))
-        shares = [n for n in examples.SETS for _ in range(max(1, round(20 * s[n] / need)))]
+        shares = [n for n in self.sets for _ in range(max(1, round(20 * s[n] / need)))]
         random.Random(seed).shuffle(shares)
         for i, (_, r) in enumerate(kept):
             r["set"] = shares[i % len(shares)]
@@ -258,15 +304,15 @@ class Run:
         while True:
             missing = [n for n in names if counts.get(n, 0) < fair]
             chances = {s: chance(s, missing) for s, w in waiting.items() if w}
-            if not missing or not chances or max(chances.values()) < RARE or sum(sum(h.values()) for h in looked.values()) >= SEARCH_MOST * need:
+            if not missing or not chances or max(chances.values()) < RARE or sum(sum(h.values()) for h in looked.values()) >= (LOOK_FAST if self.fast else SEARCH_MOST) * need:
                 break       # everything is found, or what is still missing hardly ever comes by
             good = [s for s in chances if chances[s] >= max(chances.values()) / 2]
             groups = []
             for _ in range(MOST_AT_ONCE if hasattr(self.teacher, "at_once") else 1):       # always as many, so that a resumed run groups them the same way
                 some = []
                 while len(some) < examples.LABEL_BATCH and any(waiting[s] for s in good):
-                    some += [waiting[s].pop(0) for s in good if waiting[s]][:examples.LABEL_BATCH - len(some)]
-                groups += [some] if some else []
+                    some += [waiting[s].pop(0) for s in [s for s in good if waiting[s]][:examples.LABEL_BATCH - len(some)]]
+                groups += [[some[i] for i in g] for g in examples.label_groups([texts[i]["text"] for i in some])]       # long ones need more than one request
             for some, answers in ahead(self.teacher, lambda g: said.get(tuple(g)) or ask(g), groups):
                 if tuple(some) not in said:
                     examples.append_line(path, {"texts": some, "answers": answers})
@@ -307,21 +353,26 @@ class Run:
         rows, task = [r for r in read_lines(self.p.path("real.jsonl")) if r["set"] == name], self.task
         if not rows:
             return []
+        if self.fast and len(task["questions"]) == 1:       # the answer that sorted them is enough
+            return [{"text": r["text"], "source": r["source"], **self.settled(task, {task["questions"][0]["id"]: [r["first"]]})} for r in rows]
         labels = self.label([r["text"] for r in rows], self.p.path(f"{name}.votesreal.jsonl"), self.seed(name) + 7000, [r["options"] for r in rows] if pick.is_pick(task) else None)
         return [{**{k: r[k] for k in ("text", "options", "source") if k in r}, **self.settled(task, v, r.get("options"))} for r, v in zip(rows, labels)]
 
     def make(self, name):
         """Write and label one set. The labels often overrule the writer, which leaves some answers short, so top those up."""
         task, want, question = self.task, self.settings[name], self.task["questions"][0]
-        seen = [examples.tokens(r["text"]) for other in examples.SETS if other != name for r in self.rows(other)]
+        seen = [examples.tokens(r["text"]) for other in self.sets if other != name for r in self.rows(other)]
         if pick.is_pick(task):
             return self.make_pick(name, want, seen)
         real = self.real(name)
         seen += [examples.tokens(r["text"]) for r in real]
+        hiding = Aside(find.hide_names, self.teacher, real, self.seed("plan") + 1600, self.p.log) if self.fast and real else None
         short = examples.shortfall(real, question, want) if real else None      # real examples first; only gaps are written
+        if self.fast and short:     # some more than needed, because another round for the last few takes longer than writing them now
+            short = {n: round(1.25 * k) + 2 for n, k in short.items()}
         rows = real + (self.write_and_label(name, 0, sum(short.values()), list(short), seen) if short else [] if real else self.write_and_label(name, 0, want, None, seen))
         for extra in range(1, TOP_UPS + 1):
-            short = examples.shortfall(rows, question, want)
+            short = examples.shortfall(rows, question, want, .6 if self.fast else .85)
             if not short:
                 break
             meant = {n: [r for r in rows if "intended" in r and r["intended"][question["id"]] == n] for n in short}
@@ -329,6 +380,8 @@ class Run:
             need = max(short[n] / works[n] for n in short) * len(short)
             self.p.log(f"  topping up: {', '.join(short)}")
             rows += self.write_and_label(name, extra, round(min(need, want)), list(short), seen)
+        if hiding:
+            hiding.result()
         rows = examples.balance(rows, question, want)
         write_jsonl(self.p.path(f"{name}.rows.jsonl"), rows)
         counts = {n: sum(r["answers"][question["id"]] == n for r in rows) for n in examples.names(question)}
@@ -380,18 +433,26 @@ class Run:
         """One part of a set. `seen` holds every text so far; near-copies don't count, and it grows as texts are kept."""
         p, task, seed = self.p, self.task, self.seed(name) + 1000 * part
         self.situations(only)
-        situations = read_lines(p.path("situations.jsonl"))
+        situations = examples.read_situations(p.path("situations.jsonl"), task["questions"][0])
         raw, votes = p.path(f"{name}.written{part}.jsonl"), p.path(f"{name}.votes{part}.jsonl")
-        like = [r["text"] for r in read_lines(p.path("real.jsonl"))]
+        like = self.samples() if self.fast else [r["text"] for r in read_lines(p.path("real.jsonl")) if r["set"] == name]        # never the exam's texts for practice
         written = [(b["specs"][i], t) for b in read_lines(raw) for i, t in enumerate(b["texts"])]
-        kept = examples.keep_new([{"text": t, "spec": s} for s, t in written], seen)
+        kept, done = examples.keep_new([{"text": t, "spec": s} for s, t in written], seen), {b.get("batch", i) for i, b in enumerate(read_lines(raw))}
+        ready = {t: {k: [v[i]] for k, v in b["answers"].items()} for b in read_lines(raw) for i, t in enumerate(b["texts"])} if self.fast else None
 
         def write(batch):
-            specs = examples.specs(task, situations, name, batch, seed, only, like)
-            return specs, examples.write_batch(self.teacher, task, specs, seed + batch, p.log)
-        tell = self.telling("written", .55)
-        for batch, (specs, texts) in ahead(self.teacher, write, range(len(written) // examples.WRITE_BATCH, 3 * want // examples.WRITE_BATCH + 5), lambda: -((len(kept) - want) // examples.WRITE_BATCH)) if len(kept) < want else ():
-            examples.append_line(raw, {"specs": specs, "texts": texts})
+            specs = examples.specs(task, situations, examples.PILE if self.fast else name, batch, seed, only, like)
+            texts = examples.write_batch(self.teacher, task, specs, seed + batch, p.log)
+            if not self.fast:
+                return specs, texts, {}
+            some, judge = [i for i, t in enumerate(texts) if t], self.lead if p.state.get("lead_labels") else self.teacher       # one answer each, so there is no need to wait for the other texts
+            said = {q["id"]: dict(zip(some, examples.label(judge, task, q, [texts[i] for i in some], seed + 500 + batch, p.log))) if some else {} for q in task["questions"]}
+            return specs, texts, {"answers": {k: [v.get(i) for i in range(len(texts))] for k, v in said.items()}}
+        tell = self.telling("written", 1 if self.fast else .55)
+        for batch, (specs, texts, more) in ahead(self.teacher, write, [b for b in range(3 * want // examples.WRITE_BATCH + 5) if b not in done], lambda: -((len(kept) - want) // examples.WRITE_BATCH) + 2 * self.fast, not self.fast) if len(kept) < want else ():
+            examples.append_line(raw, {"batch": batch, "specs": specs, "texts": texts, **more})
+            if self.fast:
+                ready.update({t: {k: [v[i]] for k, v in more["answers"].items()} for i, t in enumerate(texts)})
             kept += examples.keep_new([{"text": t, "spec": s} for s, t in zip(specs, texts)], seen)
             tell(len(kept), want)
             if len(kept) >= want:
@@ -402,8 +463,15 @@ class Run:
             raise SystemExit("The teacher didn't write a single usable example. A clearer sentence or a stronger teacher may help.")
         if len(kept) < want:
             p.log(f"  the teacher ran out of new ideas: {len(kept)} of {want}")
-        labels = self.label([r["text"] for r in kept], votes, seed + 500)
+        labels = self.label([r["text"] for r in kept], votes, seed + 500) if ready is None else [ready[r["text"]] for r in kept]
         return [{"text": r["text"], **self.settled(task, v), "intended": r["spec"]["answers"], "kind": r["spec"]["kind"], "messy": bool(r["spec"]["messy"])} for r, v in zip(kept, labels)]
+
+    def samples(self):
+        """Real texts to copy the style of: those that fit the task but weren't needed as examples."""
+        pool, used = read_lines(self.p.path("pool.jsonl")), {r["text"] for r in read_lines(self.p.path("real.jsonl"))}
+        said = [(pool[i]["text"], a) for x in read_lines(self.p.path("real.first.jsonl")) for i, a in zip(x["texts"], x["answers"])]
+        left = [t for t, a in said if a != find.NONE and t not in used]
+        return left if used and len(left) >= 20 else []
 
     def clarify(self):
         """If the teacher often disagrees with itself, its rules are unclear. Rewrite them and keep the version it follows
@@ -439,8 +507,10 @@ class Run:
         s = {q["id"]: examples.settle(examples.asked(q, options), votes[q["id"]]) for q in task["questions"]}
         return {"votes": votes, "answers": {k: x[0] for k, x in s.items()}, "shares": {k: x[1] for k, x in s.items()}, "clear": {k: x[2] for k, x in s.items()}}
 
-    def gpu(self):
-        found = self.engine.free_gpu(self.ollama if self._teacher or hasattr(self.engine, "setup") else None, self.p.log, self.size)
+    def gpu(self, scoring=False, only=None):
+        """A graphics card with enough room, made free if need be. only: this one."""
+        more = {} if only is None else {"cards": lambda: [g for g in self.engine.gpus() if g[0] == only]}
+        found = self.engine.free_gpu(self.ollama if self._teacher or hasattr(self.engine, "setup") else None, self.p.log, self.size, scoring=scoring, **more)
         return found if found else (None, 0)
 
     def records(self, name, short=False):
@@ -461,25 +531,64 @@ class Run:
         return report.judged(self.task, self.rows(name), read_json(self.p.path(f"{name}.{model}.json"))["rows"], temperature)
 
     def score_untrained(self):
-        gpu, _ = self.gpu()
-        self.engine.score(self.size, [(self.records("tuning"), self.p.path("tuning.untrained.json"))], gpu, self.p.path("engine.log"))
+        gpu, _ = self.gpu(scoring=True)
+        self.engine.score(self.size, [(self.records(n), self.p.path(f"{n}.untrained.json")) for n in ("tuning", "exam")], gpu, self.p.path("engine.log"))
         right = report.share(self.judge("untrained", "tuning"))
         self.p.log(f"  the untrained model matches the teacher on {right:.0%} of tuning examples")
-        return {"accuracy": right, "skip": right >= GOOD_ENOUGH and not self.p.state.get("always_train")}
+        return {"accuracy": right, "device": "cpu" if gpu is None else "gpu", "skip": right >= GOOD_ENOUGH and not self.p.state.get("always_train")}
 
     @property
     def skip_training(self):
-        return self.p.state["done"]["score untrained"]["accuracy"] >= GOOD_ENOUGH and not self.p.state.get("always_train")
+        return not self.fast and self.p.state["done"]["score untrained"]["accuracy"] >= GOOD_ENOUGH and not self.p.state.get("always_train")
 
     def train(self):
         gpu, free = self.gpu()
         if gpu is None:
             self.p.log("  there is no graphics card that can do this, so the processor does it; expect it to take a while")
-        self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, self.size, self.engine.epochs(len(self.rows("practice"))), self.p.state["seed"], self.p.path("engine.log"), self.p.log, self.telling("practised", .97))
-        self.engine.score(self.p.path("model"), self.trained_pairs("tuning"), gpu, self.p.path("engine.log"))
+        self.engine.train(self.records("practice"), self.p.path("model"), gpu, free, self.size, self.engine.epochs(len(self.rows("practice"))), self.p.state["seed"], self.p.path("engine.log"), self.p.log, self.telling("practised", .97),
+                          after=self.trained_pairs("tuning") + self.trained_pairs("exam"))
         right = report.share(self.judge("trained", "tuning"))
         self.p.log(f"  the trained model matches the teacher on {right:.0%} of tuning examples")
-        return {"accuracy": right}
+        return {"accuracy": right, "device": "cpu" if gpu is None else "gpu"}
+
+    def train_in_turns(self, gpu, free):
+        forms = ["pile"] + (["pile.short"] if examples.can_be_short(self.task) else [])
+        self.engine.train(self.p.path("practice.jsonl"), self.p.path("model"), gpu, free, self.size, 0, self.p.state["seed"], self.p.path("engine.log"), self.p.log, self.telling("practised", .97),
+                          held=[[self.p.path(f"{f}.{x}") for x in ("jsonl", "untrained.json", "trained.json")] for f in forms])
+
+    def load_early(self):
+        """Load the small model next to the teacher if there is room, so that it is ready when the examples are. Training waits until the teacher is gone."""
+        if self.p.done("practice") or not hasattr(self.engine, "room_to_load"):
+            return
+        found = self.engine.room_to_load(self.size)
+        if found:
+            self.p.path("practice.jsonl").unlink(missing_ok=True)
+            self.loading = found[0], Aside(self.train_in_turns, *found)
+
+    def rotate(self):
+        """Practice and exam in one: see `fast`. A third of the pile then settles the confidence, the rest is the exam."""
+        p, rows, ready = self.p, self.rows("practice"), self.loading and self.loading[1].thread.is_alive()
+        gpu, free = self.gpu(only=self.loading[0]) if ready else self.gpu()
+        if gpu is None:
+            p.log("  there is no graphics card that can do this, so the processor does it; expect it to take a while")
+        forms = ["pile"] + (["pile.short"] if examples.can_be_short(self.task) else [])
+        whole = [examples.record(self.task, r["text"], r["answers"]) for r in rows]
+        write_jsonl(p.path("pile.jsonl"), whole)
+        write_jsonl(p.path("pile.short.jsonl"), [examples.shorten(r) for r in whole])
+        self.records("practice")        # last, because a model that was loaded early waits for this file
+        if ready:
+            self.loading[1].result()
+        else:
+            self.train_in_turns(gpu, free)
+        order = random.Random(p.state["seed"]).sample(range(len(rows)), len(rows))
+        for name, which in (("tuning", order[:len(rows) // 3]), ("exam", order[len(rows) // 3:])):
+            write_jsonl(p.path(f"{name}.rows.jsonl"), [rows[i] for i in which])
+            for source, target in [("pile.untrained", "untrained"), ("pile.trained", "trained")] + ([("pile.short.trained", "short")] if len(forms) > 1 else []):
+                got = read_json(p.path(f"{source}.json"))
+                write_json(p.path(f"{name}.{target}.json"), {**got, "rows": [got["rows"][i] for i in which]})
+        right = report.share(self.judge("trained", "tuning"))
+        p.log(f"  models that didn't see them match the teacher on {right:.0%} of the examples")
+        return {"accuracy": right, "device": "cpu" if gpu is None else "gpu"}
 
     def choose(self):
         """Pick the model and its confidence settings on the tuning set only."""
@@ -497,13 +606,13 @@ class Run:
         self.p.log(f"  using the {best} model")
 
     def exam(self):
-        """Taken once, after every choice has been made."""
-        gpu, _ = self.gpu()
-        data = self.records("exam")
-        self.engine.score(self.size, [(data, self.p.path("exam.untrained.json"))], gpu, self.p.path("engine.log"))
-        if not self.skip_training:
-            self.engine.score(self.p.path("model"), self.trained_pairs("exam"), gpu, self.p.path("engine.log"))
-        return {"device": "cpu" if gpu is None else "gpu"}
+        """The models answered it while they were loaded. The results are looked at only now, after every choice has been made."""
+        gpu = self.engine.free_gpu(None, self.p.log, self.size, scoring=True) if not self.p.path("exam.untrained.json").exists() or not self.skip_training and not self.p.path("exam.trained.json").exists() else (0, 0)
+        if not self.p.path("exam.untrained.json").exists():       # a project from before 2026-12-26
+            self.engine.score(self.size, [(self.records("exam"), self.p.path("exam.untrained.json"))], gpu and gpu[0], self.p.path("engine.log"))
+        if not self.skip_training and not self.p.path("exam.trained.json").exists():
+            self.engine.score(self.p.path("model"), self.trained_pairs("exam"), gpu and gpu[0], self.p.path("engine.log"))
+        return {"device": (self.p.state["done"].get("train") or self.p.state["done"]["score untrained"]).get("device", "gpu")}
 
     def card(self):
         choice, task, state = read_json(self.p.path("choice.json")), self.task, self.p.state
@@ -525,7 +634,7 @@ class Run:
                 "short": short, "cutoffs": found[model]["cutoffs"], "temperature": found[model]["temperature"], "verdict": max((report.verdict(m) for m in exam.values()), key=levels.index),
                 "right": [j for j in order if j["right"]][:3], "wrong": [j for j in order if not j["right"]][:5], "teacher": state["teacher"], "lead": self.lead.model if self.two else None, "helper_agrees": state["done"].get("check helper", {}).get("agree"), "lead_labels": bool(state.get("lead_labels")), "base": self.engine.SIZES[self.size][0], "size": self.size,
                 "trained": model == "trained", "why_untrained": "the untrained model was already good enough" if self.skip_training else "training didn't beat the untrained model",
-                "sources": [d for d in read_json(self.p.path("sources.json"), []) if d.get("used")], "real": {n: sum("source" in r for r in self.rows(n)) for n in examples.SETS},
+                "sources": [d for d in read_json(self.p.path("sources.json"), []) if d.get("used")], "real": {n: sum("source" in r for r in self.rows(n)) for n in self.sets}, "rotation": self.fast,
                 "practice": len(self.rows("practice")), "tuning": len(self.rows("tuning")), "exam_size": len(self.rows("exam")), "mode": state["mode"],
                 "ms_each": read_json(self.p.path(f"exam.{model}.json"))["ms_each"], "device": state["done"]["exam"]["device"], "minutes": sum(s["seconds"] for s in state["done"].values()) / 60}
         if pick.is_pick(task) and card["verdict"] == "ready":      # its own exam is too easy to promise that; see experiments/m2
@@ -558,23 +667,35 @@ class Run:
                 self.engine.hang_up()
             self.p.unlock()
 
+    def three_sets(self):
+        self.step("tuning", "making the tuning set", lambda: self.make("tuning"))
+        if self.two:
+            self.step("check helper", "checking the helper's work", self.check_helper)
+        self.step("clarify", "checking that the rules are clear", self.clarify)
+        self.step("exam set", "making the exam", lambda: self.make("exam"))
+        self.step("score untrained", "scoring the untrained model", self.score_untrained)
+        if not self.skip_training:
+            self.step("practice", "making practice examples", lambda: self.make("practice"))
+            self.step("train", "training", self.train)
+
     def go(self):
         try:
+            if not self.p.done("practice"):
+                self.load_whole()
             self.interview()
             if hasattr(self.engine, "setup") and not self.p.done("card") and not self.engine.installed():
                 self.p.state["done"].pop("install", None)
                 self.step("install", "getting the training program ready", lambda: self.engine.setup(self.p.log))
             self.step("plan", "planning the task", self.plan)
             self.step("real examples", "looking for real examples", self.look_for_real)
-            self.step("tuning", "making the tuning set", lambda: self.make("tuning"))
-            if self.two:
-                self.step("check helper", "checking the helper's work", self.check_helper)
-            self.step("clarify", "checking that the rules are clear", self.clarify)
-            self.step("exam set", "making the exam", lambda: self.make("exam"))
-            self.step("score untrained", "scoring the untrained model", self.score_untrained)
-            if not self.skip_training:
-                self.step("practice", "making practice examples", lambda: self.make("practice"))
-                self.step("train", "training", self.train)
+            if self.fast:
+                self.load_early()
+                self.step("practice", "making the examples", lambda: self.make("practice"))
+                if self.two:
+                    self.step("check helper", "checking the helper's work", lambda: self.check_helper("practice"))
+                self.step("train", "training and testing in turns", self.rotate)
+            else:
+                self.three_sets()
             self.step("choose", "choosing and calibrating", self.choose)
             self.step("exam", "taking the exam", self.exam)
             self.step("card", "writing the scorecard", self.card)

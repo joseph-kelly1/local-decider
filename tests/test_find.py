@@ -39,10 +39,13 @@ class FindTest(unittest.TestCase):
         self.assertEqual(find.scrub(text), out)     # the same every time, so a resumed run matches
 
     def test_names_are_replaced_everywhere(self):
-        teacher = mock.Mock(ask=lambda *a: {"1": ["Mary Whitlock", "the"], "2": []})
-        rows = find.hide_names(teacher, [{"text": "I am Mary Whitlock and the bill is wrong", "options": ["Mary Whitlock is right", "She is not"]}, {"text": "Hi"}], 1, print)
-        self.assertNotIn("Whitlock", json.dumps(rows))
-        self.assertIn("and the bill is wrong", rows[0]["text"])
+        strict = mock.Mock(spec=["ask"], ask=lambda *a: {"1": ["Mary Whitlock", "the"], "2": []})
+        plain = mock.Mock(spec=["ask", "plain"], plain=lambda *a: "1 | Mary Whitlock | the\nfinished")
+        lost = mock.Mock(spec=["ask", "plain"], plain=lambda *a: "Sure, here", ask=strict.ask)      # an answer that isn't finished doesn't count as "none"
+        for teacher in (strict, plain, lost):
+            rows = find.hide_names(teacher, [{"text": "I am Mary Whitlock and the bill is wrong", "options": ["Mary Whitlock is right", "She is not"]}, {"text": "Hi"}], 1, print)
+            self.assertNotIn("Whitlock", json.dumps(rows))
+            self.assertIn("and the bill is wrong", rows[0]["text"])
 
     def test_text_is_cleaned(self):
         self.assertEqual(find.tidy("<p>It&#39;s\u202e  fine</p>\x00"), "It's fine")

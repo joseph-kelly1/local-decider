@@ -18,6 +18,7 @@ STEPS = {
     "exam": ("Taking the final exam", "Took the final exam", "train", 45),
 }
 TEACHER = ("plan", "real examples", "tuning", "check helper", "clarify", "exam set", "practice")
+FAST = {"plan": 20, "real examples": 25, "practice": 40, "train": 35}      # fast mode has only these, and one set of examples
 FULL = {"real examples": 2, "exam set": 1.6, "practice": 4, "train": 2}       # full mode has more examples
 
 
@@ -43,11 +44,16 @@ def steps(state, now, running, training_seconds, installed):
     known, done = read_json(home() / "timing.json", {}), state["done"]
     wanted = [s for s in STEPS if not (s == "install" and (installed or "plan" in done) and s not in done) and not (s == "real examples" and state.get("no_search"))
               and not (s == "check helper" and not (state.get("lead") and state.get("lead") != state.get("teacher")))]
+    fast = state["mode"] == "fast" and not state.get("options_change")
+    if fast:
+        wanted = [s for s in wanted if s in FAST or s in ("install", "check helper", "exam")]
     if "score untrained" in done and "practice" not in done and done["score untrained"].get("skip"):
         wanted = [s for s in wanted if s not in ("practice", "train")]
     current = next((s for s in wanted if s not in done), None)
 
     def usual(step):
+        if fast and step in FAST:
+            return known.get(key(state, step)) or FAST[step] * (training_seconds / STEPS["train"][3] if step == "train" else 1)
         guess = training_seconds if step == "train" else STEPS[step][3]
         return known.get(key(state, step)) or guess * (FULL.get(step, 1) if state["mode"] == "full" else 1)
     # is this run's teacher faster or slower than usual?
