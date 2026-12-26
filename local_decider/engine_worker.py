@@ -446,14 +446,22 @@ class Halves:
             for p, v in zip(self.params, values):
                 p.copy_(v)
 
-    def learn(self, records, kept, a, tell):
-        """One training from the start. kept: the lower half's results for every option of every record."""
+    def learn(self, records, kept, a, tell, stopped=None):
+        """One training. kept: the lower half's results for every option of every record. stopped: where an earlier try got to."""
         t, cuda = self.t, self.m.device == "cuda"
         t.manual_seed(a["seed"])
         opt, scaler = t.optim.AdamW(self.params, lr=0.0, weight_decay=.01, fused=cuda), t.amp.GradScaler("cuda", enabled=cuda)
         per = -(-len(records) // a["batch"])
         steps = a["epochs"] * per
-        for n in range(steps):
+        if stopped:
+            self.reset(stopped["net"])
+            opt.load_state_dict(stopped["opt"])
+            scaler.load_state_dict(stopped["scaler"])
+            t.set_rng_state(stopped["rng"].cpu())
+            if cuda:
+                t.cuda.set_rng_state(stopped["cuda"].cpu())
+        now = lambda n: {"net": [p.detach() for p in self.params], "opt": opt.state_dict(), "scaler": scaler.state_dict(), "rng": t.get_rng_state(), "cuda": t.cuda.get_rng_state() if cuda else None, "step": n}
+        for n in range(stopped["step"] if stopped else 0, steps):
             epoch, at = divmod(n, per)
             order = random.Random(f"{a['seed']}/{epoch}").sample(range(len(records)), len(records))[at * a["batch"]:(at + 1) * a["batch"]]
             rng = random.Random(f"{a['seed']}/{n}")
@@ -476,7 +484,7 @@ class Halves:
             scaler.step(opt)
             scaler.update()
             opt.zero_grad(set_to_none=True)
-            tell(n + 1, steps, loss)
+            tell(n + 1, steps, loss, now)
 
     def group(self, group, total, scaler):
         scores, sizes, targets = self.upper([p for g in group for p in g[0]]), [s for g in group for s in g[1]], [x for g in group for x in g[2]]
@@ -528,12 +536,18 @@ def rotate(a):
     answer = lambda rows, kept: (lambda got: [by_question(r, [next(got) for _ in ks]) for r, ks in zip(rows, kept)])(iter(halves.scores(flat(kept))))
     for rows, ks, before, _ in held:
         keep_scores(before, answer(rows, ks), time.time() - start)
-    first, mean, own, begin, order = [p.detach().clone() for p in halves.params], None, [[None] * len(records) for _ in held], 0, random.Random(a["seed"]).sample(range(len(records)), len(records))
+    first, mean, own, begin, within, again, order = [p.detach().clone() for p in halves.params], None, [[None] * len(records) for _ in held], 0, None, False, random.Random(a["seed"]).sample(range(len(records)), len(records))
     if os.path.exists(saved):
         s = torch.load(saved, map_location=a["device"], weights_only=True)
-        mean, own, begin, halves.room = s["mean"], s["own"], s["round"], s["room"]
-        print(f"continuing with round {begin + 1}", flush=True)
-    mean = mean or [torch.zeros_like(p) for p in halves.params]
+        mean, own, begin, halves.room, within = s["mean"], s["own"], s["round"], s["room"], s["within"]
+        del s
+        again = True
+    mean, kept_at = mean or [torch.zeros_like(p) for p in halves.params], [time.time()]
+
+    def keep(round_, within=None):
+        torch.save({"mean": mean, "own": own, "round": round_, "room": halves.room, "within": within}, saved + ".part")
+        os.replace(saved + ".part", saved)
+        kept_at[0] = time.time()
     for kind in (signal.SIGTERM, signal.SIGINT):
         signal.signal(kind, lambda *_: STOP.append(1))
     model.net.train()
@@ -541,15 +555,21 @@ def rotate(a):
         away = order[round_::a["folds"]]
         stay = [i for i in order if i not in set(away)]
         halves.reset(first)
+        if again:
+            steps, again = a["epochs"] * -(-len(stay) // a["batch"]), False
+            print(f"continuing at step {round_ * steps + (within['step'] if within else 0)}/{a['folds'] * steps}", flush=True)
 
-        def tell(n, steps, loss):
+        def tell(n, steps, loss, now):
             try:
                 print(f"step {round_ * steps + n}/{a['folds'] * steps} loss {loss:.4f} seconds {time.time() - start:.0f}", flush=True)
             except OSError:
                 STOP.append(1)
-            if STOP:        # the rounds before this one are saved; this one starts again
+            if STOP or time.time() - kept_at[0] > a["save_every"]:
+                keep(round_, now(n))
+            if STOP:
                 sys.exit("paused; everything so far is saved")
-        halves.learn([records[i] for i in stay], [kept[i] for i in stay], a, tell)
+        halves.learn([records[i] for i in stay], [kept[i] for i in stay], a, tell, within)
+        within = None
         with torch.no_grad():
             for x, p in zip(mean, halves.params):
                 x.add_(p, alpha=1 / a["folds"])
@@ -557,8 +577,7 @@ def rotate(a):
             for i, scores in zip(away, answer([rows[i] for i in away], [ks[i] for i in away])):
                 mine[i] = scores
         if round_ + 1 < a["folds"] and time.time() - start > a["save_every"] / 10:
-            torch.save({"mean": mean, "own": own, "round": round_ + 1, "room": halves.room}, saved + ".part")
-            os.replace(saved + ".part", saved)
+            keep(round_ + 1)
     halves.reset(mean)
     model.net.eval()
     singles = sorted(model.pairs(r) for r in random.Random(0).sample(asked[0][0], min(10, len(records))))

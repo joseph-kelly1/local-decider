@@ -22,7 +22,7 @@ class Ollama(BaseHTTPRequestHandler):
 
     def do_POST(self):
         q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        self.reply({"response": json.dumps(FakeTeacher().ask(q["prompt"], q["format"], q["options"]["seed"]))} if "prompt" in q else {})
+        self.reply({"response": json.dumps(FakeTeacher().ask(q["prompt"], q["format"], q["options"]["seed"])) if "format" in q else ""} if "prompt" in q else {})
 
     log_message = lambda *_: None
 
@@ -66,7 +66,7 @@ try:
     app = App(); say(app.ask("machine", {})["title"]); app.ask("settings", {"teacher": "stand-in", "limits": {"gpu_gb": 1}})
     NAME = app.ask("make", {"sentence": "Sort texts by colour", "search": False})["id"]
     questions = app.until(lambda p: p.get("questions") and not p["running"])["questions"]
-    state = HOME / "projects" / NAME / "run.json"; state.write_text(json.dumps({**json.loads(state.read_text(encoding="utf-8")), "overrides": {"practice": 32, "tuning": 30, "exam": 30}, "always_train": True}), encoding="utf-8")
+    state = HOME / "projects" / NAME / "run.json"; state.write_text(json.dumps({**json.loads(state.read_text(encoding="utf-8")), "overrides": {"practice": 100, "tuning": 30, "exam": 30}, "always_train": True}), encoding="utf-8")
     for n in range(len(questions)):
         app.ask(f"project/{NAME}/answer", {"number": n, "choice": 0, "begin": n == len(questions) - 1})
     app.until(lambda p: len(seen()) >= 3); say("training has begun")
@@ -74,7 +74,7 @@ try:
     assert seen()[-1] == at and (HOME / "projects" / NAME / "model.part" / "stopped.pt").exists(); say(f"paused at step {at}, saving took {time.time() - start - 8:.0f} s")
     # the steps it did while the pause was on its way are saved, but not in the log
     app.ask(f"project/{NAME}/go-on", {}); app.until(lambda p: seen()[-1] > at); saved = int(re.findall(r"continuing at step (\d+)/", (HOME / "projects" / NAME / "engine.log").read_text(encoding="utf-8"))[-1]); assert at <= saved <= at + 4 and saved + 1 in seen(), (at, saved); say(f"went on from step {saved}")
-    app.process.kill(); app.process.wait(); at = seen()[-1]; time.sleep(15); assert seen()[-1] > at, "it stopped together with the app"; say("training goes on without the app")
+    app.process.kill(); app.process.wait(); at = seen()[-1]; time.sleep(3); [time.sleep(.5) for _ in range(80) if seen()[-1] == at]; assert seen()[-1] > at, "it stopped together with the app"; say("training goes on without the app")
     app = App(); assert app.ask("project/" + NAME)["running"]
     p = app.until(lambda p: p["phase"] == "finished"); steps = seen(); assert len(steps) == len(set(steps)), "it did something twice"
     say("finished:", p["card"]["verdict"], {k: round(m["accuracy"], 2) for k, m in p["card"]["exam"].items()})

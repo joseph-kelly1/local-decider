@@ -68,14 +68,14 @@ def rotation_learns_and_can_be_stopped():
     (d / "rows.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
     for name, stop in (("whole", False), ("broken", True)):
         files = [str(d / f"{name}.{x}.json") for x in ("before", "after")]
-        a = json.dumps({**A, "epochs": 6, "batch": 6, "folds": 2, "most_options": 4, "cut": 5, "rate": 1e-4, "data": str(d / "rows.jsonl"), "out": str(d / name), "save_every": 0, "held": [[str(d / "rows.jsonl"), *files]]})
+        a = json.dumps({**A, "epochs": 6, "batch": 6, "folds": 2, "most_options": 4, "cut": 5, "rate": 1e-4, "data": str(d / "rows.jsonl"), "out": str(d / name), "save_every": 600, "held": [[str(d / "rows.jsonl"), *files]]})
         run = lambda: subprocess.Popen([sys.executable, w.__file__, "train", a], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True); p = run()
         for line in p.stdout:
             if stop and line.startswith("step 14/"): p.terminate()
         p.wait()
         if stop:
             assert p.returncode, "it wasn't stopped"
-            p = run(); out = p.stdout.read(); assert "continuing with round 2" in out and p.wait() == 0, out
+            p = run(); out = p.stdout.read(); assert "continuing at step 1" in out and p.wait() == 0, out
         own = json.load(open(files[1]))["rows"]; m = w.Model(str(d / name), "cpu"); new = [m.scores(m.pairs(r)) for r in rows[:4]]
         assert sum(max(s["q"], key=s["q"].get) == r["questions"]["q"]["answer"] for s, r in zip(own, rows)) >= 14, own
         assert [x[0] > x[1] for x in new] == [False, True] * 2, new
