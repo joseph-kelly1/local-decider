@@ -137,6 +137,19 @@ class AccountsTest(unittest.TestCase):
         self.assertLess(len(started), 16)
         self.assertRaises(SystemExit, list, teacher.ahead(Teacher(), lambda n: sys.exit("no"), range(9)))
 
+    def test_a_model_the_user_pinned_in_ollama_stays_pinned(self):
+        """Ollama goes by the last request, so an ordinary one would end that."""
+        for until, stays in (("2319-04-07T18:34:24Z", -1), ("2026-01-01T10:00:00Z", "10m"), (None, "10m")):
+            asked, there = [], [{"name": "m", "context_length": 32768, "expires_at": until}] if until else []
+
+            def ollama(url, path, body=None, timeout=None):
+                if path == "/api/generate":
+                    asked.append(body)
+                return {"/api/tags": {"models": [{"name": "m"}]}, "/api/ps": {"models": there}}.get(path, {"response": "hi"})
+            with mock.patch.object(teacher, "_call", ollama), mock.patch.object(teacher, "find_ollama", lambda address=None: "http://box"):
+                teacher.Ollama("m").plain("q", 1, 0)
+            self.assertEqual([(r["keep_alive"], r["options"]["num_ctx"]) for r in asked], [(stays, 32768 if there else teacher.CONTEXT)])
+
     def test_ollama_gets_as_many_requests_as_it_does_at_once(self):
         class Server:
             """An Ollama with a clock of its own, so a busy computer changes nothing. The clock only moves on once the app has dealt with
