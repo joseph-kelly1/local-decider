@@ -1,5 +1,5 @@
 """Is it the practice examples or the small model that holds complaints back? Practice on real complaints with the topic their writers chose.
-    python3 complaints.py build ; . ../m1/env.sh; python3 complaints.py <examples> <gpu>
+    . ../m1/env.sh; python3 complaints.py build; python3 complaints.py <examples> <gpu>
 Texts that share 40% of their words or more with an exam text are left out: many people send the same template letter."""
 import json, random, sys
 from collections import Counter
