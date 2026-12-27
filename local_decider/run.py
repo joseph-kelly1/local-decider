@@ -112,7 +112,7 @@ class Run:
 
     def warn_if_slow(self):
         """Ollama can lose the graphics card while it runs, for example in Docker after a system update. It then says nothing and gets very slow."""
-        if self._slow or not self._teacher or not getattr(self._teacher, "is_local", False) or not self.engine.gpus():
+        if self._slow or not self._teacher or not getattr(self._teacher, "is_local", False) or not self.ollama_cards():
             return
         try:
             if any(m["name"] == self._teacher.model and m.get("size") and not m.get("size_vram") for m in self._teacher.loaded()):
@@ -131,12 +131,16 @@ class Run:
         except (TeacherError, KeyError):
             pass
 
+    def ollama_cards(self):
+        """The graphics cards of the computer that Ollama runs on, which isn't always the one that trains."""
+        return (engine if self.p.state.get("remote") and not self.p.state.get("ollama_there") else self.engine).gpus()
+
     def cramped(self, server, name):
         """Is part of this model on the processor although the graphics cards have room for it?"""
         for m in server.loaded():
             missing = (m.get("size", 0) - m.get("size_vram", 0)) / 2 ** 30
             if m["name"] == name and missing > .01 * m.get("size", 0) / 2 ** 30:
-                return sum(g[1] - 1 for g in self.engine.gpus()) > 1.2 * missing + 1
+                return sum(g[1] - 1 for g in self.ollama_cards()) > 1.2 * missing + 1
         return False
 
     def step(self, name, title, work):

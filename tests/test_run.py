@@ -249,12 +249,14 @@ class RunTest(unittest.TestCase):
     def test_a_teacher_that_lost_the_graphics_card_is_noticed(self):
         slow = FakeTeacher()
         slow.is_local, slow.loaded, said = True, lambda: [{"name": "fake", "size": 9, "size_vram": 0}], []
-        r = Run(start("sort", name="slow"), teacher=slow, engine_module=FakeEngine())
-        with mock.patch.object(r.p, "log", said.append):
-            r.warn_if_slow()
-            r.warn_if_slow()
-        self.assertEqual(len([m for m in said if "isn't using the graphics card" in m]), 1)
-        r.p.unlock()
+        for name, more, times in (("slow", {}, 1), ("cards are elsewhere", {"remote": "sam@pc"}, 0), ("both elsewhere", {"remote": "sam@pc", "ollama_there": True}, 1)):
+            r = Run(start("sort", name=name, **more), teacher=slow, engine_module=FakeEngine())
+            with mock.patch.object(r.p, "log", said.append), mock.patch("local_decider.engine.gpus", lambda: []):
+                r.warn_if_slow()
+                r.warn_if_slow()
+            self.assertEqual(len([m for m in said if "isn't using the graphics card" in m]), times)
+            said.clear()
+            r.p.unlock()
 
     def test_a_teacher_that_is_partly_on_the_processor_is_loaded_again(self):
         for free, on_card, again in ((9, 5, 1), (3, 5, 0), (9, 10, 0)):
