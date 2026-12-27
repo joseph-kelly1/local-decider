@@ -692,10 +692,12 @@ class Run:
 
     def go(self):
         try:
+            if self.p.done("card"):     # nothing is left to do, so it needs no teacher and no other computer
+                return read_json(self.p.path("scorecard.json"))
             if not self.p.done("practice"):
                 self.load_whole()
             self.interview()
-            if hasattr(self.engine, "setup") and not self.p.done("card") and not self.engine.installed():
+            if hasattr(self.engine, "setup") and not self.engine.installed():
                 self.p.state["done"].pop("install", None)
                 self.step("install", "getting the training program ready", lambda: self.engine.setup(self.p.log))
             self.step("plan", "planning the task", self.plan)

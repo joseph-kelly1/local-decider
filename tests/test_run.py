@@ -316,6 +316,8 @@ class RunTest(unittest.TestCase):
         r = Run(folder, teacher=FakeTeacher(), engine_module=engine)
         r.p.state["overrides"] = SMALL
         self.assertEqual((r.go()["model"], engine.trained_times), ("untrained", 0))
+        with mock.patch("local_decider.run.connect", side_effect=SystemExit("Can't reach Ollama")):       # nothing is left to do, so it needs no teacher
+            self.assertEqual(Run(folder, engine_module=engine).go()["model"], "untrained")
 
     def test_worse_training_is_thrown_away(self):
         r = Run(start("sort", name="worse"), teacher=FakeTeacher(), engine_module=FakeEngine(untrained=.8, trained=.3))
