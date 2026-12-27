@@ -157,8 +157,11 @@ def follow(attempt):
             shown = True
             print(f"Open this page and sign in:\n\n  {s['url']}\n" + (f"\nType this code there: {s['code']}\n" if s["code"] else ""))
             while attempt.state["wants_code"]:
+                code = input("Paste the code from that page: ")
+                if not attempt.state["wants_code"]:      # the sign-in ended in the meantime; the next round says why
+                    break
                 try:
-                    attempt.answer(input("Paste the code from that page: "))
+                    attempt.answer(code)
                 except ValueError as error:
                     print(error)
         time.sleep(.2)

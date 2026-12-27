@@ -72,6 +72,20 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(attempt.state["phase"], "stopped")
         self.assertIsNotNone(attempt.process.poll())
 
+    def test_a_sign_in_that_ends_during_the_question_says_why(self):
+        attempt, said, asked = self.sign_in("google"), io.StringIO(), []
+        self.until(attempt, "waiting")
+
+        def typed(question):
+            asked.append(question)
+            self.assertEqual(len(asked), 1)
+            accounts._stop(attempt.process)
+            self.until(attempt, "failed")
+            return "good"
+        with mock.patch("builtins.input", typed), contextlib.redirect_stdout(said), self.assertRaisesRegex(SystemExit, "didn't accept the code"):
+            cli.follow(attempt)
+        self.assertNotIn("look like the code", said.getvalue())
+
     def test_chatgpt_both_ways(self):
         self.assertEqual(self.until(self.sign_in("chatgpt"), "done")["url"], "https://auth.openai.com/x")
         self.assertEqual(self.until(self.sign_in("chatgpt", here=False), "done")["code"], "AB-12")

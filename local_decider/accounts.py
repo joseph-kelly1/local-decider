@@ -111,7 +111,7 @@ class SignIn:
             self.show("done")
         except (TeacherError, OSError, ValueError, KeyError) as error:
             if self.state["phase"] != "stopped":
-                self.show("failed", message=str(error)[:300])
+                self.show("failed", wants_code=False, message=str(error)[:300])
         finally:
             if self.process:
                 _stop(self.process)
