@@ -96,19 +96,20 @@ class Run:
 
     def check_helper(self, name="tuning"):
         """Compare the two models on examples the helper was sure about. If they differ too often, the lead model labels from now on."""
-        rows = self.rows(name)
-        some = random.Random(self.p.state["seed"]).sample([r for r in rows if all(r["clear"].values())] or rows, k=min(CHECKED, len(rows), sum(all(r["clear"].values()) for r in rows) or len(rows)))
-        options = [r["options"] for r in some] if pick.is_pick(self.task) else None
-        mine = self.second([r["text"] for r in some], self.p.path("helper.check.jsonl"), self.seed(name) + 8000, range(len(some)), options)
-        agree = sum(all(v[k][0] == a for k, a in r["answers"].items()) for r, v in zip(some, mine)) / len(some)
-        self.p.log(f"  the two models agree on {agree:.0%} of {len(some)} examples")
-        if agree < AGREE:
-            self.p.log("  that's too little, so the lead model labels all the examples itself")
-            self.p.state["lead_labels"] = True
+        rows, state = self.rows(name), self.p.state
+        if "agreed" not in state:       # saved, because the new labels would change which examples are compared
+            some = random.Random(state["seed"]).sample([r for r in rows if all(r["clear"].values())] or rows, k=min(CHECKED, len(rows), sum(all(r["clear"].values()) for r in rows) or len(rows)))
+            options = [r["options"] for r in some] if pick.is_pick(self.task) else None
+            mine = self.second([r["text"] for r in some], self.p.path("helper.check.jsonl"), self.seed(name) + 8000, range(len(some)), options)
+            agree = sum(all(v[k][0] == a for k, a in r["answers"].items()) for r, v in zip(some, mine)) / len(some)
+            self.p.log(f"  the two models agree on {agree:.0%} of {len(some)} examples")
+            state.update(agreed={"agree": round(agree, 3), "of": len(some)}, lead_labels=agree < AGREE)
             self.p.save()
+        if state["lead_labels"]:
+            self.p.log("  that's too little, so the lead model labels all the examples itself")
             votes = self.label([r["text"] for r in rows], self.p.path(f"{name}.again.jsonl"), self.seed(name) + 8500, [r["options"] for r in rows] if pick.is_pick(self.task) else None)
             write_jsonl(self.p.path(f"{name}.rows.jsonl"), [{**r, **self.settled(self.task, v, r.get("options"))} for r, v in zip(rows, votes)])
-        return {"agree": round(agree, 3), "of": len(some)}
+        return state["agreed"]
 
     def warn_if_slow(self):
         """Ollama can lose the graphics card while it runs, for example in Docker after a system update. It then says nothing and gets very slow."""

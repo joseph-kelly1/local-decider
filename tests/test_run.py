@@ -245,6 +245,13 @@ class RunTest(unittest.TestCase):
             self.assertLess(len(wrong), 5)
             self.assertGreater(helper.calls, lead.calls if name == "careful" else 0)
             self.assertIn("strong", (folder / "scorecard.md").read_text())
+            state = store.read_json(folder / "run.json")        # stopped just before it was written down that the check is done
+            before = state["done"].pop("check helper")
+            del state["done"]["card"]
+            store.write_json(folder / "run.json", state)
+            Run(folder, teacher=helper, lead=lead, engine_module=FakeEngine()).go()
+            after = store.read_json(folder / "run.json")["done"]["check helper"]
+            self.assertEqual((after["agree"], after["of"]), (before["agree"], before["of"]))
 
     def test_a_teacher_that_lost_the_graphics_card_is_noticed(self):
         slow = FakeTeacher()
