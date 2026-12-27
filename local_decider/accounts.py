@@ -176,7 +176,7 @@ class Provider:
     hosts = ()
 
     def __init__(self):
-        self._status, self._models = None, None
+        self._status, self._models = None, []
 
     def path(self):
         """Only a real program on Windows: a script there can't be handed every character safely."""
@@ -192,7 +192,7 @@ class Provider:
 
     def models(self):
         """[{"id", "name", "about", "role"}]: role is "lead" or "helper" for the ones we suggest."""
-        if self._models is None:
+        if not self._models:
             self._models = self.find_models()
         return self._models
 
@@ -357,7 +357,9 @@ class Google(Provider):
         return _run([where, "login", "--status"])[0] == 0, ""
 
     def find_models(self):
-        _, out, _ = _run([self.path(), "models"], timeout=60)
+        code, out, err = _run([self.path(), "models"], timeout=60)
+        if code != 0:
+            raise self.failed(err or out)
         names = [m[1] for line in TERMINAL.sub("", out).splitlines() if (m := re.match(r"\s*[-*•]?\s*([a-z][\w.-]*\d[\w.-]*)\b", line))]
         helper = next((n for n in names if "flash" in n), None)
         lead = next((n for n in names if "pro" in n), None)

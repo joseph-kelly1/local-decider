@@ -129,6 +129,18 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(list(got), ["1. bank account", "1._bank_account", "sorts"])
         self.assertEqual([list(x) for x in got["sorts"]], [["for the first", long + "a", long + "b"]] * 2)
 
+    def test_models_are_asked_for_again_after_a_failure(self):
+        google = accounts.PROVIDERS["google"]
+        (self.dir / "offline").touch()
+        self.assertRaisesRegex(teacher.TeacherError, "network is unreachable", google.models)
+        (self.dir / "offline").unlink()
+        self.assertEqual(google.suggested("lead"), "gemini-9-pro")
+        with mock.patch.object(google, "find_models", side_effect=AssertionError("asked twice")):
+            self.assertEqual(len(google.models()), 2)
+        with mock.patch.object(accounts, "_run", side_effect=[(0, "", ""), (0, "gemini-9-pro", "")]):       # it ended well and named none
+            new = accounts.Google()
+            self.assertEqual([len(new.models()), len(new.models())], [0, 1])
+
     def test_connecting_from_the_command_line(self):
         said = io.StringIO()
         with mock.patch("builtins.input", side_effect=["good"]), contextlib.redirect_stdout(said):
