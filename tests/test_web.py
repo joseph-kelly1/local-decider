@@ -1,5 +1,7 @@
 """The browser app, run as its own program with stand-ins for the teacher and the training (demo.py)."""
+import contextlib
 import http.client
+import io
 import json
 import os
 import socket
@@ -123,6 +125,25 @@ class App(unittest.TestCase):
             self.assertEqual(web.already_open([trap.server_port, real]), real)
         with tempfile.TemporaryDirectory() as other, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": other}):
             self.assertIsNone(web.already_open([real]))     # open, but it belongs to somebody else
+
+    def test_the_browser_starts_without_the_key(self):
+        """Other users can read its command line on Linux. What is there works only for the person who started the app."""
+        opened = []
+        with mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": str(self.home)}), mock.patch.object(web.accounts, "has_browser", lambda: True), mock.patch.object(web.webbrowser, "open", opened.append), contextlib.redirect_stdout(io.StringIO()) as said:
+            web.serve(port=self.port)
+        self.assertIn(self.key, said.getvalue())
+        self.assertNotIn(self.key, opened[0])
+        code, _, headers = self.raw("GET", opened[0].split(str(self.port))[1])
+        self.assertEqual(code, 303)
+        self.assertIn(self.key, headers["Set-Cookie"])
+        self.assertEqual(self.raw("GET", "/", Cookie=f"local-decider-{self.port}={web.browser_key(self.key)}")[0], 403)
+        if os.path.exists("/proc/net/tcp") and os.getuid():
+            with socket.create_connection(("127.0.0.1", self.port)) as c, mock.patch.dict(os.environ):
+                os.environ.pop("WSL_DISTRO_NAME", None)
+                ports = self.port, c.getsockname()[1]
+                self.assertTrue(web.same_person(*ports))
+                with mock.patch.object(os, "getuid", lambda me=os.getuid(): me + 1):
+                    self.assertFalse(web.same_person(*ports))
 
     def test_a_download_says_where_it_goes(self):
         with mock.patch.object(web, "settings", lambda: {"remote": "sam@pc"}), mock.patch.object(web.threading, "Thread"), mock.patch.dict(web._pull, clear=True):

@@ -473,7 +473,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/hello":
             return self.send(200, {"app": "local-decider", "proof": proof(self.key, q.get("ask", ""), self.server.server_address[1])})
         if url.path == "/" and "key" in q:
-            if not hmac.compare_digest(q["key"].encode(), self.key.encode()):
+            given = q["key"].encode()
+            if not hmac.compare_digest(given, self.key.encode()) and not (hmac.compare_digest(given, browser_key(self.key).encode()) and same_person(self.server.server_address[1], self.client_address[1])):
                 return self.closed()
             return self.send(303, b"", Location="/", Set_Cookie=f"{self.cookie}={self.key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
         if not self.known():
@@ -535,6 +536,21 @@ def proof(key, ask, port):
     return hmac.new(key.encode(), f"{port} {ask}".encode(), "sha256").hexdigest()
 
 
+def browser_key(key):
+    """Stands for the key in the link that starts the browser. On Linux every user can read a browser's command line, so this one works only for the person who started the app."""
+    return hmac.new(key.encode(), b"browser", "sha256").hexdigest()
+
+
+def same_person(port, theirs):
+    """Did this person, or root, open the connection from port `theirs` of this computer? Where the system doesn't tell, other users can't read the command line either."""
+    tables = [t.read_text() for t in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")) if os.access(t, os.R_OK)]
+    if not tables or os.environ.get("WSL_DISTRO_NAME"):      # there the browser runs in Windows
+        return True
+    rows = [line.split() for table in tables for line in table.splitlines()[1:]]
+    owners = {int(r[7]) for r in rows if [int(end.rsplit(":", 1)[1], 16) for end in r[1:3]] == [theirs, port]}
+    return bool(owners) and owners <= {0, os.getuid()}
+
+
 def already_open(ports):
     """The port of our app if it is open. Whatever else answers there, such as another user's app, never gets our link, because the key is in it."""
     for port in ports:
@@ -574,7 +590,7 @@ def server(address="127.0.0.1", port=0):
 
 def serve(address="127.0.0.1", port=0, browser=True):
     projects_dir().mkdir(parents=True, exist_ok=True)
-    open_it = lambda link: browser and accounts.has_browser() and webbrowser.open(link)
+    open_it = lambda link: browser and accounts.has_browser() and webbrowser.open(link.replace(the_key(), browser_key(the_key())))
     there = already_open([port] if port else PORTS)
     if there:
         link = f"http://127.0.0.1:{there}/?key={the_key()}"
