@@ -7,6 +7,7 @@ Newest first.
 - **Runs now make 900 examples instead of 450** ([details](experiments/onego/README.md)). In 24 full runs on six subjects that we had kept aside, the models got 92.6% right instead of 91.2%. Most of the gain comes from one subject. A run takes 5 to 7 minutes instead of about 3. `--examples 450` gives the old way, and projects already begun keep their 450.
 - **Two of our exams had many wrong answers in them.** The niche exams used forum tags, and the complaints exam used what people chose for their own complaint. With the disputed ones judged again by Opus 5.6, complaints go from 67% to 85% and the niche subjects from about 75% to 91%. Question types only go from 78% to 83%, so they are a real weakness.
 - **What didn't help more than extra texts:** a second round on the model's own mistakes, training more of the network or for longer, other starting models, asking Gemma again, and averaging nine trainings.
+- **Question types are still the weak spot,** at about 83% in full runs. Leaving out searched texts that aren't real questions, near-copies with another answer, and a repair of the plan didn't help there.
 - **Short texts in other languages no longer get into the practice examples.** In one saved set they were 49 of 450.
 - **Fixed the small faults from the look through all the code.** The ones you may have noticed:
   - **Runs:** a finished project can be shown again when Ollama is off. The time left no longer jumps to a few seconds when training starts. The scorecard no longer says 0 ms when training didn't help.

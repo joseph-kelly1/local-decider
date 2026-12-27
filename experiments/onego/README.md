@@ -75,7 +75,21 @@ The trainings above share one plan and mostly the same texts. So the app also ma
 
 Short texts in other languages got into the practice examples, 49 of 450 in one saved set. The search now drops texts that have more small words of another language than English ones.
 
-Not fixed: for question types the search also takes shopping searches ("car sunroof") as questions that want a *thing*.
+## Question types: what we tried on the weak spot
+
+The small model mixes up *thing* and *description* ("What is the fear of being loved?", "What is titanium?"). Its practice texts looked like the cause: of 52 searched texts that Gemma had labelled *thing*, it called only 4 good when we asked it whether they were real questions with one clear answer. Many were shopping searches ("car tents"). None of these three ideas is in the app:
+
+| Idea | Question types | Six niche subjects |
+|---|---|---|
+| Leave out every practice text that Gemma calls bad | +1.5 (0.2 to 2.8) | -0.4 (-1.6 to 0.6) |
+| The same, only for searched texts | +1.0 (-0.3 to 2.3) | +0.1 (-0.6 to 0.9) |
+| Twins: change a text as little as possible until another answer is right | -1.5 (-3.0 to 0.2) | -0.1 (-1.2 to 0.9) |
+
+These are trainings with the same plan, against 900 texts of the usual kind, with the 95% range. Question types had three trainings each, the niche subjects one or two.
+
+- **In full runs, leaving out bad searched texts changed nothing:** 82.9% with it (84.1, 81.2, 83.4) and 82.8% without (87.0, 78.5, 82.8). It took about 30 seconds more, so we took it out again.
+- **Runs differ a lot on this task,** by up to 8 points. The plan isn't why: with the seven plans we checked, Gemma itself gets 86.5% to 89.2%.
+- **Letting Gemma repair its plan** with texts that it couldn't place didn't help. On question types it gained up to 1.1 points with four plans, lost 0.2 with two and lost 5.0 with one. On cooking it lost 5.5.
 
 ## The scripts
 
@@ -85,6 +99,7 @@ Not fixed: for question types the search also takes shopping searches ("car sunr
 | `fair.py`, `together.py`, `sure.py` | scores on them, models that vote, and whether a difference is more than chance |
 | `labels.py`, `votes.py` | ways for the teacher to label |
 | `mixes.py`, `pool.py`, `round2.py`, `diag.py` | the practice sets |
+| `twins.py`, `asksfull.py`, `plans.py` | the three ideas for question types, the full runs on them, and how good each plan is |
 | `train.py`, `group.py`, `jobs.sh` | the trainings |
 | `kept.sh`, `kept.py` | full runs of the app on the subjects kept for the final check, and their scores |
 
