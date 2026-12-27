@@ -197,6 +197,13 @@ class AccountsTest(unittest.TestCase):
                 teacher.Ollama("m").plain("q", 1, 0)
             self.assertEqual([(r["keep_alive"], r["options"]["num_ctx"]) for r in asked], [(stays, 32768 if there else teacher.CONTEXT)])
 
+    def test_a_model_given_without_its_tag_is_found_among_the_loaded_ones(self):
+        there = [{"name": "mine:latest", "context_length": 32768}, {"name": "mine:7b"}, {"name": "other:latest"}]
+        with mock.patch.object(teacher, "_call", lambda url, path, *a, **k: {"models": there} if path in ("/api/tags", "/api/ps") else {}), mock.patch.object(teacher, "find_ollama", lambda address=None: "http://box"):
+            for given in ("mine", "mine:latest"):       # projects keep the name as it was typed, so it has to stay like that
+                o = teacher.Ollama(given)
+                self.assertEqual((o.model, o.context, [m["name"] for m in o.loaded()]), (given, 32768, [given, "mine:7b", "other:latest"]))
+
     def test_ollama_gets_as_many_requests_as_it_does_at_once(self):
         class Server:
             """An Ollama with a clock of its own, so a busy computer changes nothing. The clock only moves on once the app has dealt with

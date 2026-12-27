@@ -145,6 +145,10 @@ class Ollama(Server):
         # With other options than these Ollama loads the model again, which takes many seconds. So they stay the same, and are few
         self.loading = {"num_ctx": self.context, **({"draft_num_predict": 0} if self.drafts() else {})}
 
+    def loaded(self):
+        """Ollama calls "mine" "mine:latest". Here this model keeps the name it was given, so that everybody can find it in the list."""
+        return [{**m, "name": self.model} if m["name"] == self.model + ":latest" else m for m in super().loaded()]
+
     def drafts(self):
         """Some models come with a smaller one that guesses ahead. That helps one request alone and makes many at once four times slower."""
         try:
@@ -155,7 +159,7 @@ class Ollama(Server):
     def already_there(self):
         """What Ollama says about this model if it is loaded now."""
         try:
-            return next((m for m in self.loaded() if m["name"].split(":latest")[0] == self.model.split(":latest")[0]), {})
+            return next((m for m in self.loaded() if m["name"] == self.model), {})
         except (TeacherError, KeyError, TypeError):
             return {}
 
