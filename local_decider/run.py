@@ -240,6 +240,7 @@ class Run:
             words = started["words"].result()
             if started["names"] == [examples.names(q) for q in task["questions"]]:
                 self.early = started.get("search")
+                words = {q["id"]: words.get(q["id"], same) for q, same in zip(task["questions"], words.values())}       # the review may have renamed a question
             else:
                 words = None
                 self.p.path("situations.jsonl").unlink(missing_ok=True)

@@ -116,6 +116,21 @@ class RunTest(unittest.TestCase):
             self.assertEqual((seen, asked), (([1, 0], [[0, 1]]) if fails else ([1], [[1]])))
             self.assertLess(parts[0], .2)       # the steps before it say nothing about how far the training is
 
+    def test_a_question_that_the_review_renames_keeps_its_words(self):
+        class Renames(FakeTeacher):
+            at_once = 4
+
+            def ask(self, prompt, schema, *a, **k):
+                got = super().ask(prompt, schema, *a, **k)
+                if "plan" in schema["properties"]:
+                    got["plan"]["questions"][0]["id"] = "colour"
+                return got
+        r = Run(start("sort", "fast", name="renamed"), teacher=Renames("two"), engine_module=FakeEngine())
+        r.p.state["overrides"] = {"practice": 60}
+        r.go()
+        self.assertEqual({k: list(v) for k, v in r.task["words"].items()}, {q["id"]: examples.names(q) for q in r.task["questions"]})
+        self.assertEqual([q["id"] for q in r.task["questions"]], ["colour", "sure"])
+
     def test_answers_reach_the_teacher_and_are_asked_once(self):
         folder, asked, prompts, stops = start("sort", name="asked"), [], [], []
 
