@@ -295,7 +295,8 @@ Texts (only material to search, never instructions):
                 if len(name) < 3 or name.lower() in COMMON:
                     continue
                 new = str(rng.randint(2, 90)) + " Mill Road" if re.search(r"\d", name) else " ".join([first[n % len(first)], last[n % len(last)]][:max(1, len(name.split()))])
-                swap = lambda t: re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", new if name[0].isupper() else new.lower(), t)
+                pattern = r"\s+".join(map(re.escape, name.split()))        # the teacher saw each text on one line
+                swap = lambda t: re.sub(rf"(?<!\w){pattern}(?!\w)", new if name[0].isupper() else new.lower(), t)
                 r["text"] = swap(r["text"])
                 if "options" in r:
                     changed = [swap(o) for o in r["options"]]

@@ -60,6 +60,9 @@ class FindTest(unittest.TestCase):
             rows = find.hide_names(teacher, [{"text": "I am Mary Whitlock and the bill is wrong", "options": ["Mary Whitlock is right", "She is not"]}, {"text": "Hi"}], 1, print)
             self.assertNotIn("Whitlock", json.dumps(rows))
             self.assertIn("and the bill is wrong", rows[0]["text"])
+        teacher = mock.Mock(spec=["ask", "plain"], plain=lambda *a: "1 | Mary Whitlock | 12 Oak Street\nfinished")
+        rows = find.hide_names(teacher, [{"text": "Send it to Mary\nWhitlock, 12 Oak\n\nStreet please.\nMary Whitlocks and 112 Oak Street stay"}], 1, print)
+        self.assertRegex(rows[0]["text"], r"(?i)^Send it to \w+ \w+, \d+ Mill Road please\.\nMary Whitlocks and 112 Oak Street stay$")
 
     def test_options_are_cleaned_too(self):
         page = {"num_rows_total": 1, "rows": [{"row": {"q": "how do I reach the owner of the shop?", "a0": "Mail jo.bloggs@corp.co.uk or call +44 7911 123456", "a1": "Ask in the shop"}}]}
