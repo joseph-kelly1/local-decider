@@ -74,7 +74,7 @@ Installing takes 6.5 GB with an NVIDIA card and 0.9 GB without, plus 0.8 GB for 
 
 ## What we learned while building it
 
-- **Not every option is needed in practice.** Comparing the right answer with 9 others, different each time, was a third faster on 30 topics and no worse (92.4% against 92.1%).
+- **Not every option is needed in practice.** Comparing the right answer with 9 others, different each time, was a third faster on 30 topics and no worse: 92.4% in 276 seconds, against 92.1% in 409 seconds with all options. The faster run even went through the examples 8 times, the other one 4 times. A run with only 7 others and 5 times through the examples took 143 seconds and got 90.1%. Each is a single run.
 - **Half of the practice examples leave out the option descriptions.** The model can then run on names alone, which is about a third faster. That gave 92.1% on voice commands and 90.9% on bank messages, against 90.9% and 92.7% with the descriptions.
 - **Little memory costs time, not quality.** The app splits the work, then recomputes, then moves part of the training state to ordinary memory.
 - **Texts over 1,024 tokens (about 750 words) get an error.** Nothing is cut silently.
