@@ -61,6 +61,21 @@ class FindTest(unittest.TestCase):
             self.assertNotIn("Whitlock", json.dumps(rows))
             self.assertIn("and the bill is wrong", rows[0]["text"])
 
+    def test_options_are_cleaned_too(self):
+        page = {"num_rows_total": 1, "rows": [{"row": {"q": "how do I reach the owner of the shop?", "a0": "Mail jo.bloggs@corp.co.uk or call +44 7911 123456", "a1": "Ask in the shop"}}]}
+        with mock.patch.object(find, "get", lambda *a, **k: page):
+            rows = find.pool([{"id": "x", "config": "c", "split": "s", "fields": ["q"], "options": ["a0", "a1"]}], 5, 1)
+        self.assertRegex(rows[0]["options"][0], r"^Mail \w+@example\.com or call \+\d\d \d{4} \d{6}$")
+        self.assertNotRegex(rows[0]["options"][0], "7911|123456")
+        self.assertEqual(rows[0]["options"][1], "Ask in the shop")
+        people, asked = ["Priya", "Wanda", "Igor", "Bella", "Omar", "Greta"], []
+        teacher = mock.Mock(spec=["ask", "plain"], plain=lambda prompt, *a: asked.append(prompt) or f"1 | {' | '.join(people)}\nfinished")
+        for seed in range(20):
+            rows = find.hide_names(teacher, [{"text": "Who wrote this?", "options": list(people)}], seed, print)
+            self.assertFalse(set(people) & set(rows[0]["options"]))
+            self.assertEqual(len(set(rows[0]["options"])), len(people))
+        self.assertIn("[1] Who wrote this? / Priya / Wanda", asked[0])
+
     def test_numbered_lines(self):
         for said, meant in (("1. first\n2.\n3. third", {1: "first", 3: "third"}), ("1. My order is late.\n3 weeks ago I paid.\n2. b\n3. c\n2 days", {1: "My order is late.", 2: "b", 3: "c"}),
                             ("1.\nfirst\n\n2. \n\n- 3: 5 boxes", {1: "first", 3: "5 boxes"}), ("1 yes\n2\n3 no\r\n", {1: "yes", 3: "no"})):
