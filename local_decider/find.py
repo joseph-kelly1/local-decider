@@ -136,16 +136,34 @@ def tidy(value, most=LONGEST):
 
 
 def english(text):
-    """Good enough to drop other scripts and most other languages in longer texts."""
+    """Good enough to drop other scripts, and most other languages. A short text may have no common English word ("redstone comparator help"),
+    so it is only dropped if it has more of the small words of another language."""
     letters = [c for c in text if c.isalpha()]
     if not letters or sum(c.isascii() for c in letters) / len(letters) < .9:
         return False
     words = re.findall(r"[a-z']+", text.lower())
     common = sum(w in COMMON for w in words)
+    if sum(w in FOREIGN for w in re.findall(r"[^\W\d_]+", text.lower())) + bool(re.match(r"\W*comment\b[^?]*\?\s*$", text, re.I)) > common:       # "comment ...?" is French for "how"
+        return False
     return len(words) < 12 or common / len(words) > .15
 
 
 COMMON = set("the a an and or of to in is it i you for on that this my me we with was are be have not your can do at as but if so what how when from they he she his her will just there get no up out all has had were".split())
+# Small words of the languages that turn up most between English texts. None of them is an ordinary English word, name or abbreviation.
+FOREIGN = set("""
+mikä mitä missä mistä mihin milloin kuka ketkä kuinka miksi onko oli ovat että joka jossa montako minkä
+qué cómo cuál cuándo dónde quién por para los las una del está este esta pero muy porque hay más sobre
+comment pourquoi quel quelle quels quelles où est sont les des une dans avec sur je vous nous c'est très qui
+wie warum wann wer welche welcher welches ist sind der das ein eine einen und nicht mit für auf ich von zu
+come perché quando quale quali dove chi sono della delle degli nel questo questa più anche gli
+como quem onde qual quais não são uma você isso esse essa mais muito também
+hoe waarom wanneer welke een het niet zijn voor van ik deze
+hur varför när vilken vilket är och inte jag hvordan hvorfor hva hvad hvilken og ikke jeg
+apa bagaimana mengapa kapan siapa yang dan ini itu dengan untuk tidak adalah
+nasıl neden nerede kim nedir bir ve bu için mı mi değil
+jak dlaczego kiedy gdzie jest się nie czy są
+hai hain kya kaise nahi mera meri aur ye
+""".split()) - {"come", "comment", "sur", "des", "van", "dan", "ye", "ve", "las", "los", "hay", "chi", "mi", "del", "kim", "jest", "sono", "para", "der", "das", "ist", "yang", "per", "bir", "bu", "ini", "von", "les", "qui", "mit", "een"}
 
 
 def sample(dataset):

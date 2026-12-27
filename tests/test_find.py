@@ -99,6 +99,10 @@ class FindTest(unittest.TestCase):
         self.assertIsNone(find.tidy("x" * 9000))
         self.assertIsNone(find.tidy(3))
         self.assertTrue(find.english("where is my parcel"))
+        for text in ("redstone comparator help", "best sicilian lines", "who is Van der Waals", "Los Angeles weather"):
+            self.assertTrue(find.english(text), text)
+        for text in ("Missä Mantšuria sijaitsee?", "Milloin Ivan Mazepa syntyi?", "Muito bom", "Wie bereitet man Garnelen vor?", "Comment préparer la soupe?"):       # too short to count the English words in it
+            self.assertFalse(find.english(text), text)
         self.assertFalse(find.english("Где моя посылка"))
         self.assertFalse(find.english("Hallo ich habe leider immer noch kein Paket von euch bekommen und warte seit drei Wochen"))
 
