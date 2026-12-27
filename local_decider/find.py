@@ -263,7 +263,8 @@ def scrub(text, seed=""):
     text = re.sub(r"[\w.+-]+@[\w-]+(\.[\w-]+)+", lambda m: f"{rng.choice(['sam', 'alex', 'info', 'mail', 'kim'])}{rng.randint(1, 99)}@example.com", text)
     text = re.sub(r"(?<!\w)@\w{2,}", lambda m: f"@user{rng.randint(1, 999)}", text)
     text = re.sub(r"\b(https?://|www\.)[^\s<>\"]+", lambda m: f"{m[1]}{'www.' if '//' in m[1] else ''}example.com/{rng.choice(['a', 'go', 'p', 'x'])}{rng.randint(1, 999)}", text)
-    text = re.sub(r"(?<![\w.,£$€])\+?\(?\d[\d ().-]{6,}\d(?!\w)", other, text)     # telephone, card and account numbers
+    date = r"(?<!-)\(?(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?![\w-]|[ ().-]*\d(?!\d?:\d\d))"       # 2024-05-12 stays, unless more numbers than a time follow
+    text = re.sub(rf"(?<![\w.,£$€])(?:({date})|\+?\(?\d[\d ().-]{{6,}}\d(?!\w))", lambda m: m[0] if m[1] else other(m), text)     # telephone, card and account numbers
     return re.sub(r"\d{5,}", other, text)
 
 

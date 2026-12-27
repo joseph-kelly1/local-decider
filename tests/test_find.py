@@ -52,6 +52,13 @@ class FindTest(unittest.TestCase):
             self.assertIn(kept, out)
         self.assertEqual(find.scrub(text), out)     # the same every time, so a resumed run matches
 
+    def test_dates_are_not_telephone_numbers(self):
+        for kept in ("I paid on 2024-05-12.", "from 1999-12-31 to (2024-05-12)", "2024-05-12 14:30:05 or 2024-05-12, 9:15", "2024-05-12"):
+            self.assertEqual(find.scrub(kept), kept)
+        for number in ("2024-13-12", "2024-05-32", "2024-05-12-7781", "2024-05-12 5678", "2024-05-12 - 5678", "2024-05-12 555 1234", "+2024-05-12", "555-2024-05-12", "2024 05 12", "1234-05-12", "020-7946-0958", "078-05-1120"):
+            self.assertNotIn(number, find.scrub(f"It is {number} here"))
+        self.assertNotIn("7946", find.scrub("On 2024-05-12, call 020 7946 0958"))
+
     def test_names_are_replaced_everywhere(self):
         strict = mock.Mock(spec=["ask"], ask=lambda *a: {"1": ["Mary Whitlock", "the"], "2": []})
         plain = mock.Mock(spec=["ask", "plain"], plain=lambda *a: "1 | Mary Whitlock | the\nfinished")
