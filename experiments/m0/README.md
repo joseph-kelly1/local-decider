@@ -50,7 +50,7 @@ Same sentence, writing specs, amount of data, main training settings and exam. O
 | Untrained small model with the teacher's descriptions | 83.3% | **89.3%** |
 | Trained on 300 examples (one seed) | 88.0% | **92.3%** |
 | Trained on about 1,180 examples (two seeds) | 91.4%, 90.8% | **93.7%, 94.7%** |
-| Messages written for the wrong option | 353 of 1,360 | 2 of 1,360 |
+| Messages written for the wrong option, near-copies left out | 353 of 1,327 | 2 of 1,340 |
 | Time to write and label | 17 min | 3.5 min |
 | Cost at API list prices | none | about $14 |
 

@@ -159,7 +159,7 @@ Because no person checks the answers, labelling must be stricter:
 5. If the answer can be calculated, code decides instead of the teacher.
 6. If there is a lead and a helper, the lead checks the helper's labels. A different model is a better check than asking the same one twice.
 
-**M0 showed why this matters:** relabelling overruled the writer on 353 of 1,360 examples. In about a third of its batches, the teacher had lost its place and written messages for the wrong option.
+**M0 showed why this matters:** relabelling overruled the writer on 353 of 1,327 examples, counted after near-copies were removed. In about a third of its batches, the teacher had lost its place and written messages for the wrong option.
 
 If the teacher often disagrees with itself, the task rules are unclear. The app has it rewrite the rules and try again, up to twice.
 
