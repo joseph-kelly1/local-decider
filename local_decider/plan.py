@@ -100,8 +100,8 @@ def put_back_options(q, first, sentence):
 
 
 # What follows a word that is the answer itself, as in "choose other if ...", "assign it to the 'other' category" and "use none of these." In
-# "put unclear messages in billing" the word only describes the input, and in "such as other people's parcels" nothing is sent anywhere.
-ITSELF = (r"['\"”’*`]*\s*(?:$|[^\w\s'\"“‘*`-]|-\s|(?:if|when|whenever|where|for|unless|because|since|as|and (?:never|not)|but|not|only|rather|instead|even|over|by|in|on|to|is|with|without|until|"
+# "put unclear messages in billing" the word only describes the input, and in "such as other people's parcels" nothing is sent anywhere. A name in quotes is always the answer.
+ITSELF = (r"['\"”’*`]*(?<=['\"”’*`])|\s*(?:$|[^\w\s'\"“‘*`-]|-\s|(?:if|when|whenever|where|for|unless|because|since|as|and (?:never|not)|but|not|only|rather|instead|even|over|by|in|on|to|is|with|without|until|"
           r"of (?:the|these|them)|(?:category|option|label|answer|class|group|topic|choice|tag))\b)")
 
 
