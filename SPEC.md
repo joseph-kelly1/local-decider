@@ -214,7 +214,7 @@ Same server, now with 32 CPU cores and little other load. 84 Banking77 messages 
 
 Before anything is written, the app looks for real texts of the same kind in the public dataset library of Hugging Face. The teacher picks the datasets, labels what fits, and then writes only what is missing. When options change with each input, the questions and their options are taken from there too. The person can switch this off.
 
-- **When they are used:** only if at most a quarter of the answers are short of real examples. Otherwise looking real gives the answer away, which made models worse ([results](experiments/found/README.md)).
+- **When they are used:** no answer may have many more real examples than the others. Otherwise looking real gives the answer away, which made models worse ([results](experiments/found/README.md)). The app sorts the answers by how many real examples they have and looks at the one a quarter of the way up. No answer keeps more than three times as many as that one has. If that one has none, the teacher writes everything. With two or three answers, that one is the answer with the fewest.
 - **Licences:** only datasets with an open licence. The scorecard lists each source and says when a licence asks for the same terms on the texts.
 - **What leaves the computer:** a few general search words. Names, numbers, addresses and company names that the person typed are taken out first.
 - **What comes in is untrusted.** It arrives as plain text, none of it is run, and the teacher sees it only as numbered material with fixed choices for an answer.

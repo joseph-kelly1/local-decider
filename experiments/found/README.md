@@ -29,6 +29,8 @@ When only some answers have real examples, looking real gives the answer away. A
 
 **The rule we took from this:** real examples are used only if at most a quarter of the answers are short of them. With two or three answers, none may be. Otherwise Gemma writes everything. The rule was chosen after seeing these results.
 
+**The app has a milder rule now.** If more answers are short of real examples, it no longer drops them all. It keeps at most three times as many for any answer as the answer a quarter of the way up from the rarest has, and Gemma writes the rest. If that answer has none, Gemma still writes everything. The results on this page were made with the first rule.
+
 **A first test on a new task:** "Decide what kind of answer a question wants: a person, a place, a number, a description, an abbreviation or a thing." The search found real Google searches and similar questions for all but one answer (abbreviation), so the rule let them in. The result was level: 78.5% with them and 77.5% without. No text of the exam (TREC questions) was among them. So the rule did no harm here, but it didn't help either. Gemma itself gets 83.3%, and the untrained model 50.2%.
 
 ## Where it helps most: options that change
