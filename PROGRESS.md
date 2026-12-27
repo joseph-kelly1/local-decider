@@ -2,6 +2,17 @@
 
 Newest first.
 
+## 2026-12-27
+
+- **Fixed the small faults from the look through all the code.** The ones you may have noticed:
+  - **Runs:** a finished project can be shown again when Ollama is off. The time left no longer jumps to a few seconds when training starts. The scorecard no longer says 0 ms when training didn't help.
+  - **Real examples:** answer options are cleaned of names and contact details like the texts, and so are names that run over a line end. Dates such as 2024-05-12 stay. With many answers, the most similar datasets are kept.
+  - **Plans:** rules about unclear texts and names such as "A team" are no longer lost.
+  - **Sign-in:** one that ends says why, and stopping one ends the provider's program. Links are checked more strictly.
+  - **Ollama:** an IPv6 address in brackets works, and so does a model named without its tag.
+  - **The browser app:** models with a space or an ö in their name open, one failed answer no longer stops a page, and the answers so far can be saved after a problem. Other users of a Linux computer can no longer read the key in the browser's command line.
+  - **Checks:** the engine checks notice when fast mode asks a model about examples it practised on. The numbers in the write-ups were compared with the saved data and corrected where they were wrong or left something out.
+
 ## 2026-12-26
 
 - **Looked through all the code for faults and leftovers.** There were few leftovers, and most are gone. The faults that mattered, now fixed:
