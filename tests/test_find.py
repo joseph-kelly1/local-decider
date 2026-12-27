@@ -14,6 +14,9 @@ class FindTest(unittest.TestCase):
         plain, spam = [d(str(i), no=1.0) for i in range(6)], d("spam", yes=.5, no=.5)
         self.assertEqual([x["id"] for x in find.cover(plain, plain + [spam], ["yes", "no"])], ["0", "1", "2", "3", "4", "spam"])
         self.assertEqual(len(find.cover(plain[:2], plain[:3], ["yes", "no"])), 2)
+        rare = [d(f"rare{i}", **{f"n{i}": 1.0}) for i in range(12)]
+        for many, ids in ((5, ["0", "1", "2", *(f"rare{i}" for i in range(5))]), (12, ["0", *(f"rare{i}" for i in range(7))])):       # the best one always stays
+            self.assertEqual([x["id"] for x in find.cover(plain, plain + rare, ["no", *(f"n{i}" for i in range(many))])], ids)
 
     def test_private_words_never_leave(self):
         said = "Sort mail to Brightwell's inbox at help@brightwell.co.uk. It goes to Dave or billing. We also read YouTube comments, order no 4411."

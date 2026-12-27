@@ -377,13 +377,14 @@ def sources(teacher, task, typed, seed, log, blocked=lambda dataset, texts: Fals
 def cover(best, good, names):
     """The best datasets, plus those that have an answer which the best ones lack. Spam looks unlike ordinary comments, but without
     it every real text would mean "not spam"."""
-    out, few = best[:USE], .5 / len(names)
+    best, more, few = best[:USE], [], .5 / len(names)
     for name in names:
+        out = best + more
         if sum(d["answers"].get(name, 0) for d in out) / max(1, len(out)) < few:
-            more = max((d for d in good if d not in out), key=lambda d: d["answers"].get(name, 0), default=None)
-            if more and more["answers"].get(name, 0) >= few:
-                out.append(more)
-    return out[-(USE + 3):]
+            extra = max((d for d in good if d not in out), key=lambda d: d["answers"].get(name, 0), default=None)
+            if extra and extra["answers"].get(name, 0) >= few:
+                more.append(extra)
+    return (best[:max(1, USE + 3 - len(more))] + more)[:USE + 3]       # when there are too many, the least good of the best make room
 
 
 def alike(teacher, task, good, shown, seed, log):
