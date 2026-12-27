@@ -22,7 +22,7 @@
 | **Trained on 1,177 examples** | **91.4% (±1.8)** | **91%** |
 | Teacher (`gemma4:26b-a4b`), for comparison | 94.2% (±1.5) | not measured |
 
-*The cutoff is found on the exam itself, so these are best cases, useful for comparing rows. With a plain 70% confidence cutoff, the trained model handled 87% of messages and got 96.0% of those right.
+*The cutoff is found on the exam itself, so these are best cases, useful for comparing rows. With a plain 70% confidence cutoff, the trained model handled 87% of messages and got 96.0% of those right. That is after calibration: its confidences were softened with temperature 2.0, the value that fits the tuning set best (`stat(rows, 2.0)` in `score.py`). As the model gives them, 96% of messages pass the cutoff and 93.7% of those are right.
 
 - **More data helped.** Going from 300 to 1,177 examples added 3.4 points (1.8 to 5.2). The larger set also used a higher learning rate, so not all of that is due to data.
 - **The hands-off score was close to the truth.** The model matched the teacher on 93.3% of tuning examples (150 examples, ±4) and scored 91.4% with real people's labels.
