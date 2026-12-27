@@ -64,10 +64,16 @@ function on(selector, work) {
   }));
 }
 
+// asks again and again. A problem stays on the page until an answer comes
 async function every(seconds, work) {
   const mine = turn;
+  let shown = "";
   while (mine === turn) {
-    try { if (await work(() => mine === turn) === false) return; } catch (error) { if (!error.said?.gone) { if (mine === turn) fail(error); return; } }
+    try {
+      if (await work(() => mine === turn) === false) return;
+      if (shown && $(".bad")?.textContent === shown) $(".bad").hidden = true;
+      shown = "";
+    } catch (error) { if (mine === turn && !error.said?.gone) { fail(error); shown = error.message; } }
     await new Promise(r => setTimeout(r, 1000 * seconds));
   }
 }
@@ -172,7 +178,7 @@ async function limits() {
 // --- 2 the teacher
 
 async function teacher() {
-  draw("Teacher", 2, heading("Who should teach your model?", "A larger AI writes practice examples and explains the right answers. You need it only for the training.") + waiting("Looking for what you already have."), "limits");
+  draw("Teacher", 2, heading("Who should teach your model?", "A larger AI writes practice examples and explains the right answers. You need it only for the training.") + waiting("Looking for what you already have.") + '<p class="bad" role="alert" hidden></p>', "limits");
   let before = "";
   const local = (t, where, place) => {
     const ready = t.models.length, s = where === "there" ? t.suggest_there : t.suggest, busy = t.pull.busy && t.pull.there === (where === "there");
@@ -201,7 +207,7 @@ async function connect(id) {
   const back = () => { ask("stop-sign-in", {}).catch(() => 0); go("teacher"); };
   let before = "", elsewhere = null;
   const line = (state, text, small) => `<li class="${state}"><span class="m">${state === "done" ? "✓" : ""}</span><span>${esc(text)}${small ? `<small>${esc(small)}</small>` : ""}</span></li>`;
-  draw("Teacher", 2, waiting("One moment."), back);
+  draw("Teacher", 2, waiting("One moment.") + '<p class="bad" role="alert" hidden></p>', back);
   every(1, async alive => {
     const c = await ask("connection?account=" + encodeURIComponent(id));
     if (!alive()) return false;
