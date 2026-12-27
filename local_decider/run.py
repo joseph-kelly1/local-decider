@@ -5,13 +5,13 @@ import time
 from . import ask, engine, examples, find, library, pick, plan, remote, report, timing
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
 from .teacher import MOST_AT_ONCE, Aside, Server, TeacherError, ahead, connect
+from .timing import PILE, pile
 
 MODES = {   # examples per set. "fast" has one set for everything, see Run.fast; where that can't be done it works like "quick"
     "fast": {"practice": 300, "tuning": 200, "exam": 300},
     "quick": {"practice": 300, "tuning": 200, "exam": 300},
     "full": {"practice": 1200, "tuning": 200, "exam": 500},
 }
-PILE = 450
 GOOD_ENOUGH = .95      # an untrained model that already matches the teacher this often isn't trained
 TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
 REWRITES = 2
@@ -171,7 +171,7 @@ class Run:
 
     @property
     def settings(self):
-        return {**({"practice": PILE} if self.fast else MODES[self.p.state["mode"]]), **self.p.state.get("overrides", {})}
+        return {**({"practice": pile(self.p.state)} if self.fast else MODES[self.p.state["mode"]]), **self.p.state.get("overrides", {})}
 
     @property
     def fast(self):
@@ -770,7 +770,7 @@ def start(sentence, mode="quick", name=None, teacher=None, seed=1, always_train=
     state = read_json(folder / "run.json")
     if state is None:
         folder.mkdir(parents=True, exist_ok=True)
-        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "lead": lead, "always_train": always_train, "size": size, "no_search": no_search, **more, "done": {}})
+        write_json(folder / "run.json", {"sentence": sentence, "mode": mode, "seed": seed, "teacher": teacher, "lead": lead, "always_train": always_train, "size": size, "no_search": no_search, "pile": PILE, **more, "done": {}})
     elif state["sentence"] != sentence or state["mode"] != mode:
         raise SystemExit(f"{folder.name} already exists for another sentence or mode. Choose another --name.")
     return folder

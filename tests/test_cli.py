@@ -55,9 +55,9 @@ class CliTest(unittest.TestCase):
         project = store.Project(cli.find("a"))
         project.state["teacher"] = "claude:opus"        # what the run makes of it
         project.save()
-        for same in ([], ["--teacher", "claude"], ["--teacher", "claude:opus"], ["--examples", "450"], ["--seed", "1"]):
+        for same in ([], ["--teacher", "claude"], ["--teacher", "claude:opus"], ["--examples", "900"], ["--seed", "1"]):
             self.say("make", "sort", "--name", "a", *same)
-        for other, words in ((["--examples", "300"], "with --examples 450"), (["--teacher", "claude:sonnet"], "with --teacher claude:opus"), (["--seed", "2"], "with --seed 1"),
+        for other, words in ((["--examples", "300"], "with --examples 900"), (["--teacher", "claude:sonnet"], "with --teacher claude:opus"), (["--seed", "2"], "with --seed 1"),
                              (["--no-search"], "without --no-search"), (["--size", "base"], "with the usual size"), (["--lead", "chatgpt"], "with the usual lead")):
             with self.assertRaises(SystemExit) as stop:
                 self.say("make", "sort", "--name", "a", *other)

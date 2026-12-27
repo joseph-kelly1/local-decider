@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import quote
 
-from local_decider import engine, jobs, machine, remote, store, system, timing, web
+from local_decider import engine, jobs, machine, remote, run, store, system, timing, web
 
 ROOT = Path(__file__).parent.parent
 
@@ -333,6 +333,16 @@ class Parts(unittest.TestCase):
             with mock.patch.dict(os.environ, {"PYTHONPATH": "/another/python"}):
                 self.assertNotIn("PYTHONPATH", engine._environment(None))
         self.assertNotIn("redo", engine.settings("d", "o", 0, 16, "large", 8, 1))
+
+    def test_a_run_begun_with_fewer_examples_keeps_them(self):
+        old, new, asked = {"mode": "fast"}, {"mode": "fast", "pile": timing.PILE}, {"mode": "fast", "pile": timing.PILE, "overrides": {"practice": 300}}
+        self.assertEqual([timing.pile(s) for s in (old, new, asked)], [450, timing.PILE, 300])
+        self.assertNotEqual(timing.key(old, "practice"), timing.key(new, "practice"))      # they don't take equally long
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": tmp}):
+            left = [timing.steps({**s, "teacher": "t", "lead": None, "no_search": True, "done": {}}, {}, True, 300, True)[1] for s in (asked, old, new)]
+            self.assertEqual(left, sorted(left))
+            self.assertLess(left[0], left[2])
+            self.assertEqual(store.read_json(run.start("sort things", mode="fast", name="new") / "run.json")["pile"], timing.PILE)
 
     def test_time_left_follows_the_measured_speed(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": tmp}):

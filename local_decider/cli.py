@@ -5,8 +5,9 @@ import sys
 import time
 
 from . import accounts, ask, engine, jobs, use
-from .run import MODES, PILE, Run, projects_dir, start
+from .run import MODES, Run, projects_dir, start
 from .store import read_json
+from .timing import pile
 
 
 def find(name):
@@ -32,7 +33,7 @@ def same_settings(folder, a):
     """Repeating a command continues its project, which keeps the settings it began with. So don't take others without a word."""
     state = read_json(folder / "run.json")
     typed = {"teacher": a.teacher, "lead": a.lead, "size": a.size, "seed": a.seed, "examples": a.examples, "no_search": a.no_search or None, "always_train": a.always_train or None}
-    saved = {**state, "examples": (state.get("overrides") or {}).get("practice", PILE if state["mode"] == "fast" else MODES[state["mode"]]["practice"])}
+    saved = {**state, "examples": pile(state) if state["mode"] == "fast" else (state.get("overrides") or {}).get("practice", MODES[state["mode"]]["practice"])}
     other = []
     for k, want in typed.items():
         has = saved.get(k)
@@ -204,8 +205,8 @@ def main(words=None):
     p.set_defaults(run=lambda a: jobs.work(a.name, a.what))
     p = sub.add_parser("make", help="make a decision model from one sentence")
     p.add_argument("sentence")
-    p.add_argument("--mode", choices=MODES, default="fast", help="fast: a few minutes, with one set of 450 examples for practice and exam in turns; quick: separate sets, 300 practice examples; full: 1,200")
-    p.add_argument("--examples", type=enough, help="how many practice examples. In fast mode 300 instead of 450 saves about a quarter of the time and costs about a point of accuracy")
+    p.add_argument("--mode", choices=MODES, default="fast", help="fast: a few minutes, with one set of 900 examples for practice and exam in turns; quick: separate sets, 300 practice examples; full: 1,200")
+    p.add_argument("--examples", type=enough, help="how many practice examples. In fast mode 450 instead of 900 takes about half the time and costs about 1 to 2 points of accuracy")
     p.add_argument("--name", help="project name (default: from the sentence)")
     p.add_argument("--teacher", help="the model that writes and labels the examples: one in Ollama, or an account such as claude:sonnet")
     p.add_argument("--lead", help="a stronger model that asks the questions, plans and checks the teacher's work (default: the teacher)")

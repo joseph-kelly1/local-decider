@@ -17,17 +17,24 @@ STEPS = {
     "train": ("Training the model", "Trained the model", "train", 300),
     "exam": ("Taking the final exam", "Took the final exam", "train", 1),
 }
+PILE = 900      # examples in fast mode. Twice 450 made models 1.4 points better in full runs, and still more didn't help (experiments/onego)
 TEACHER = ("plan", "real examples", "tuning", "check helper", "clarify", "exam set", "practice")
-FAST = {"plan": 20, "real examples": 25, "practice": 40, "train": 35}      # what takes another time in fast mode, which has one set of examples
+FAST = {"plan": 45, "real examples": 35, "practice": 130, "train": 90}      # what takes another time in fast mode, which has one set of examples
 FULL = {"real examples": 2, "exam set": 1.6, "practice": 4, "train": 2}       # full mode has more examples
+
+
+def pile(state):
+    """How many examples a run in fast mode makes. One that was begun before the number went up keeps the old one."""
+    return (state.get("overrides") or {}).get("practice") or state.get("pile", 450)
 
 
 def key(state, step):
     """Runs that share this key take about equally long."""
+    mode = state["mode"] + (f" {pile(state)}" if state["mode"] == "fast" else "")
     if step in TEACHER:
-        return f"{step}|{state.get('teacher')}|{state.get('lead')}|{state['mode']}"
+        return f"{step}|{state.get('teacher')}|{state.get('lead')}|{mode}"
     limits = state.get("limits") or {}
-    return f"{step}|{state.get('remote')}|{state.get('size')}|{limits.get('gpu_gb')}|{limits.get('cores')}|{state['mode']}"
+    return f"{step}|{state.get('remote')}|{state.get('size')}|{limits.get('gpu_gb')}|{limits.get('cores')}|{mode}"
 
 
 def remember(state):
@@ -53,7 +60,7 @@ def steps(state, now, running, training_seconds, installed):
 
     def usual(step):
         if fast and step in FAST:
-            return known.get(key(state, step)) or FAST[step] * (training_seconds / STEPS["train"][3] if step == "train" else 1)
+            return known.get(key(state, step)) or FAST[step] * (pile(state) / PILE if step != "plan" else 1) * (training_seconds / STEPS["train"][3] if step == "train" else 1)
         guess = training_seconds if step == "train" else STEPS[step][3]
         return known.get(key(state, step)) or guess * (FULL.get(step, 1) if state["mode"] == "full" else 1)
     # is this run's teacher faster or slower than usual?
