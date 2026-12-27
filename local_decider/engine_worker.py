@@ -511,6 +511,8 @@ def rotate(a):
     never saw it, and none has to be set apart for the exam. The finished model is the average of the three, which was as good as
     training once more on everything.
     held: [[examples, scores of the untrained model, scores by the models that didn't see them]], the same examples in the same order as `data`."""
+    if all(map(os.path.exists, [os.path.join(a["out"], "decider.json"), *(x for _, *scores in a["held"] for x in scores)])):      # stopped after the training itself
+        return
     import torch
     saved, start = os.path.join(a["out"], "stopped.pt"), time.time()
     os.makedirs(a["out"], exist_ok=True)
