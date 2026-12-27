@@ -4,7 +4,8 @@
 const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)];
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const pct = x => `${Math.round(100 * x)}%`;
-const go = where => { if (location.hash === "#/" + where) show(); else location.hash = "#/" + where; };
+const coded = path => path.split("/").map(encodeURIComponent).join("/");      // the name of a model can have any letter in it
+const go = where => { const to = "#/" + coded(where); if (location.hash === to) show(); else location.hash = to; };
 
 let turn = 0;          // changes with every page, so an old page's timers stop
 let sentence = "", instead = null, choice = null;      // what was typed, kept while moving between pages
@@ -15,7 +16,7 @@ class Problem extends Error { constructor(said) { super(said.problem); this.said
 async function ask(path, body) {
   let answer;
   try {
-    answer = await fetch("api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    answer = await fetch("api/" + (path.startsWith("project/") ? coded(path) : path), body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   } catch { $(".gone").hidden = false; throw new Problem({ problem: "The app isn't running.", gone: true }); }
   $(".gone").hidden = true;
   const said = await answer.json().catch(() => ({ problem: "The app gave no answer that this page understands." }));
@@ -446,7 +447,7 @@ function many(p) {
 
 function code(p) {
   const o = p.changing ? ' --options "first" "second"' : "", l = p.changing ? ', ["first", "second"]' : "";
-  const parts = [["On the command line", `local-decider decide ${p.id} "your text"${o}`], ["In Python", `from local_decider import load\n\nmodel = load("${p.id}")\nprint(model("your text"${l}))\n# {'answer': …, 'confidence': 0.97, 'sure': True, …}`]];
+  const parts = [["On the command line", `local-decider decide ${/^[\w.-]+$/.test(p.id) ? p.id : JSON.stringify(p.id)} "your text"${o}`], ["In Python", `from local_decider import load\n\nmodel = load(${JSON.stringify(p.id)})\nprint(model("your text"${l}))\n# {'answer': …, 'confidence': 0.97, 'sure': True, …}`]];
   draw("Finished", 6, heading("In your own programs", "It runs on your computer and needs no internet. It always picks one of its answers and says how sure it is.") + parts.map(([t, c], i) => `<h2>${t}</h2><button class="btn small copy" data-i="${i}">Copy</button><pre>${esc(c)}</pre>`).join(""), "model/" + p.id);
   on(".copy", b => copy(b, parts[b.dataset.i][1]));
 }

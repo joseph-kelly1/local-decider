@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import accounts, engine, jobs, machine, pick, remote, system, timing, use
 from .run import projects_dir, start
@@ -250,10 +250,10 @@ def sign_out(q):
 # --- projects ------------------------------------------------------------------------------------------------------------------------------
 
 def folder_of(name):
-    folder = projects_dir() / name
-    if not re.fullmatch(r"[\w][\w.-]*", name) or not (folder / "run.json").exists():
+    """Only a name that is in the projects folder, letter for letter. So no name can lead out of it, and every name that --name made works."""
+    if name not in os.listdir(projects_dir()) or not (projects_dir() / name / "run.json").exists():
         raise Refused("There is no such model.", 404)
-    return folder
+    return projects_dir() / name
 
 
 def phase(folder, state, job):
@@ -303,7 +303,7 @@ def make(q):
         raise Refused("Choose a teacher first.")
     if q.get("instead"):        # the person went back and changed the sentence: the first try isn't needed any more
         old = projects_dir() / str(q["instead"])
-        if (old / "run.json").exists() and re.fullmatch(r"[\w][\w.-]*", old.name):
+        if q["instead"] in os.listdir(projects_dir()) and (old / "run.json").exists():
             state = read_json(old / "run.json")
             if "plan" not in state["done"] and not state.get("answers"):
                 if state["sentence"] == sentence and state.get("no_search") == (not q.get("search", True)) and (state["teacher"], state["lead"]) == (s["teacher"], s["lead"]):
@@ -500,7 +500,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def answer(self, what, q, table):
         try:
-            part = what.split("/")
+            part = [unquote(p) for p in what.split("/")]       # after the split, so that %2F stays inside a name
             if part[0] == "project" and len(part) == 2 and table is LOOK:
                 return self.send(200, project(part[1]))
             if part[0] == "project" and len(part) == 3 and table is DO and part[2] in WITH:

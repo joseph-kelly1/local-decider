@@ -12,6 +12,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 from local_decider import engine, jobs, machine, remote, store, system, timing, web
 
@@ -141,6 +142,24 @@ class App(unittest.TestCase):
         self.assertFalse((self.home / "projects" / name).exists())
         self.ask("project/" + name, status=404)
         self.ask("project/..", status=404)
+
+    def test_every_name_in_the_list_opens_and_no_name_leaves_the_folder(self):
+        projects, outside = self.home / "projects", self.home / "outside"
+        for folder in (projects / "Spam filter", projects / "größe", projects / "50% off", projects / "a" / "b", projects, outside):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "run.json").write_text(json.dumps({"sentence": "Is it spam?", "mode": "fast", "done": {}}))
+        self.assertEqual(sorted(p["id"] for p in self.ask("everything")["projects"]), ["50% off", "Spam filter", "größe"])
+        for name in ("50% off", "Spam filter", "größe"):
+            self.assertEqual(self.ask("project/" + quote(name))["id"], name)
+        self.ask("settings", {"teacher": "gemma4:26b-a4b"})
+        self.ask("make", {"sentence": "Sort my messages", "instead": "../outside"})
+        for name in ("", ".", "..", "../outside", "a/b", "a/../../outside", "..\\outside", ".\\Spam filter", str(outside), "C:", "C:\\", "C:Spam filter", "\0"):
+            for sent in {quote(name, safe=""), quote(quote(name, safe=""), safe="")}:
+                self.assertEqual(self.ask(f"project/{sent}", status=404)["problem"], "There is no such model.")
+                self.ask(f"project/{sent}/remove", {}, status=404)
+        for sent in ("../outside", "%2e%2e/outside", "a/b"):
+            self.ask("project/" + sent, status=404)
+        self.assertTrue((outside / "run.json").exists() and (projects / "a" / "b" / "run.json").exists())
 
     def test_pause_and_go_on(self):
         self.app.kill()
