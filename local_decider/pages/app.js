@@ -436,18 +436,24 @@ function many(p) {
     const mine = turn, texts = $("textarea").value.split("\n").map(t => t.trim()).filter(Boolean), rows = [], said = $("#said");
     if (!texts.length) throw new Problem({ problem: "Paste at least one text." });
     const cell = r => r.problem ? [r.problem, "", ""] : [Object.values(r.answers).map(a => a.answer).join(", "), pct(Math.min(...Object.values(r.answers).map(a => a.confidence))), Object.values(r.answers).some(a => a.needs_review) ? "check" : ""];
-    for (let i = 0; i < texts.length; i += 10) {
-      b.textContent = `${i} of ${texts.length}…`;
-      rows.push(...(await ask(`project/${p.id}/decide`, { texts: texts.slice(i, i + 10) })).results.map((r, j) => [texts[i + j], ...cell(r)]));
-      if (mine !== turn) return;
-      said.innerHTML = `<table><tr><th>Text</th><th>Answer</th><th>Sure</th></tr>${rows.map(r => `<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td><td>${r[2]}${r[3] ? " · check" : ""}</td></tr>`).join("")}</table>`;
+    try {
+      for (let i = 0; i < texts.length; i += 10) {
+        b.textContent = `${i} of ${texts.length}…`;
+        rows.push(...(await ask(`project/${p.id}/decide`, { texts: texts.slice(i, i + 10) })).results.map((r, j) => [texts[i + j], ...cell(r)]));
+        if (mine !== turn) return;
+        said.innerHTML = `<table><tr><th>Text</th><th>Answer</th><th>Sure</th></tr>${rows.map(r => `<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td><td>${r[2]}${r[3] ? " · check" : ""}</td></tr>`).join("")}</table>`;
+      }
+    } finally {       // after a problem in the middle too: the answers so far can still be saved
+      b.textContent = "Decide";
+      if (mine === turn && rows.length) said.insertAdjacentHTML("beforeend", `<div class="go"><a class="btn" download="${esc(p.id)}.csv" href="${URL.createObjectURL(table(rows))}">Save as a table</a></div>`);
     }
-    b.textContent = "Decide";
-    // a leading = + - or @ would be run as a formula by a spreadsheet
-    const field = t => `"${String(t).replace(/^([=+\-@])/, "'$1").replaceAll('"', '""')}"`;
-    const file = new Blob(["\ufeff" + [["text", "answer", "sure", "check"], ...rows].map(r => r.map(field).join(",")).join("\r\n")], { type: "text/csv" });
-    said.insertAdjacentHTML("beforeend", `<div class="go"><a class="btn" download="${esc(p.id)}.csv" href="${URL.createObjectURL(file)}">Save as a table</a></div>`);
   });
+}
+
+function table(rows) {
+  // a leading = + - or @ would be run as a formula by a spreadsheet
+  const field = t => `"${String(t).replace(/^([=+\-@])/, "'$1").replaceAll('"', '""')}"`;
+  return new Blob(["\ufeff" + [["text", "answer", "sure", "check"], ...rows].map(r => r.map(field).join(",")).join("\r\n")], { type: "text/csv" });
 }
 
 function code(p) {
