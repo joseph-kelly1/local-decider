@@ -28,7 +28,7 @@ Every run got one sentence and nothing else. The models were then checked on exa
 
 - **The app's own score can be trusted more than in M0.** Its exam uses situations the model never practised on, and is trickier and messier on purpose. M0's self-scores ran 2 to 5 points too high.
 - **Four times the examples made little difference.** Full mode (1,200 examples) scored 91.8% on the commands against 92.3% for quick mode, and 92.6% on the bank task against 91.3%. Different code versions, so treat this as a rough guide.
-- **Asking for ten texts at a time, each under a key that repeats its answer, stops the teacher losing its place.** In a like-for-like test on M0's bank task, blind labels disagreed with the writer on 10% of texts, down from 26%.
+- **Asking for ten texts at a time, each under a key that repeats its answer, stops the teacher losing its place.** In a like-for-like test on M0's bank task, blind labels disagreed with the writer on 10% of texts, down from 27%.
 - **How the teacher reads the sentence matters more than training settings.** One plan decided that playing music on a kitchen speaker is "smart home". That cost about 1.5 points however the model was trained (`ablate.py`).
 - **Blind checks catch the teacher misunderstanding us.** It took "plain situations" for a spam message to mean ordinary messages, so half the spam examples weren't spam. The app now checks every situation and tops up answers that come out short. Spam accuracy went from 84.3% to 87.4%, then to 91.5% and 87.3% in two runs once the request was reworded.
 - **Small models can read option names only, if they practised it.** On the bank task that takes 1.0 s per decision instead of 3.6 s on four processor threads, for about 1 point of accuracy. Without practising it, the cost was 3.7 points.
@@ -66,7 +66,7 @@ cd .. && python3 humans.py
 python3 table.py my-spam
 ```
 
-`env.sh` uses the engine installed for M0; set `LOCAL_DECIDER_ENGINE` to use another. The data: [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) (CC BY 4.0), [MASSIVE](https://github.com/alexa/massive) (CC BY 4.0), [Pavlick formality scores](https://huggingface.co/datasets/osyvokon/pavlick-formality-scores) (CC BY 3.0) and [CLINC150](https://github.com/clinc/oos-eval) (CC BY 3.0).
+`env.sh` uses the engine installed for M0 (`venv-fast`, see [M0](../m0/README.md)). The app's own engine works too: set `LOCAL_DECIDER_ENGINE` to its Python before you load `env.sh`. `python3 -m local_decider setup` installs it, in this version as `~/.local/share/local-decider/engine/kev/.venv/bin/python`. The data: [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) (CC BY 4.0), [MASSIVE](https://github.com/alexa/massive) (CC BY 4.0), [Pavlick formality scores](https://huggingface.co/datasets/osyvokon/pavlick-formality-scores) (CC BY 3.0) and [CLINC150](https://github.com/clinc/oos-eval) (CC BY 3.0).
 
 | File | What it does |
 |---|---|

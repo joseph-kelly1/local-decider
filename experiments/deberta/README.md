@@ -74,7 +74,7 @@ Installing takes 6.5 GB with an NVIDIA card and 0.9 GB without, plus 0.8 GB for 
 
 ## What we learned while building it
 
-- **Not every option is needed in practice.** Comparing the right answer with 9 others, different each time, was a third faster on 30 topics and no worse (92.4% against 92.1%).
+- **Not every option is needed in practice.** Comparing the right answer with 9 others, different each time, was a third faster on 30 topics and no worse: 92.4% in 276 seconds, against 92.1% in 409 seconds with all options. The faster run even went through the examples 8 times, the other one 4 times. A run with only 7 others and 5 times through the examples took 143 seconds and got 90.1%. Each is a single run.
 - **Half of the practice examples leave out the option descriptions.** The model can then run on names alone, which is about a third faster. That gave 92.1% on voice commands and 90.9% on bank messages, against 90.9% and 92.7% with the descriptions.
 - **Little memory costs time, not quality.** The app splits the work, then recomputes, then moves part of the training state to ordinary memory.
 - **Texts over 1,024 tokens (about 750 words) get an error.** Nothing is cut silently.
@@ -88,12 +88,22 @@ Installing takes 6.5 GB with an NVIDIA card and 0.9 GB without, plus 0.8 GB for 
 
 ## Run it
 
-Files needed: M1's and M2's data, and in `data/fresh`: the [complaint archive](https://www.consumerfinance.gov/data-research/consumer-complaints/) for July and August 2025 (public domain), [YouTube Spam Collection](https://archive.ics.uci.edu/dataset/380/youtube+spam+collection) (CC BY 4.0) and [Stanford Politeness Corpus](https://convokit.cornell.edu/documentation/stack_politeness.html) (CC BY 4.0).
+Files needed: M1's and M2's data, and these in `data/fresh`:
+
+| File | Where it comes from |
+|---|---|
+| `cfpb/2025.zip` | [complaint archive](https://www.consumerfinance.gov/data-research/consumer-complaints/), [July and August 2025](https://files.consumerfinance.gov/f/documents/CCDB_Export_12_July_2025_through_August_2025.zip) (public domain) |
+| `yt/yt.zip` | [YouTube Spam Collection](https://archive.ics.uci.edu/dataset/380/youtube+spam+collection) (CC BY 4.0) |
+| `polite/stack.zip` | [Stanford Politeness Corpus](https://convokit.cornell.edu/documentation/stack_politeness.html), the Stack Exchange half (CC BY 4.0) |
+| `trec/train_5500.label` | [TREC questions](https://cogcomp.seas.upenn.edu/Data/QA/QC/train_5500.label) (Li and Roth, 2002) |
+
+The scores of Kev also need the old app: `mkdir -p data/kev-app && git -C ../.. archive efeb081 local_decider | tar -x -C data/kev-app`.
 
 | File | What it does |
 |---|---|
 | `compare.py`, `jobs.sh`, `show.py` | the old tests: one run, a queue of runs, the results |
 | `humans.py`, `fresh.py`, `ceiling.py` | the new tests: make the sets, score an engine, score Gemma |
+| `kev_stories.py` | Kev's numbers for the stories |
 | `complaints.py` | practice on real complaints with the topics people chose |
 | `memory.py`, `cpu.py` | the least graphics memory; speed without a graphics card |
 | `borrow.sh` | runs a command with Ollama's models unloaded, then puts them back |

@@ -158,4 +158,4 @@ def main():
     with open(HERE / "data/results.jsonl", "a") as f: f.write(json.dumps(line) + "\n")
 
 
-main()
+if __name__ == "__main__": main()

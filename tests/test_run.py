@@ -7,11 +7,12 @@ import random
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from local_decider import ask, cli, examples, find, pick, plan, report, store, teacher
+from local_decider import ask, cli, examples, find, pick, plan, report, store, teacher, use
 from local_decider.run import MODES, Run, start
 from tests.fakes import WORDS, FakeEngine, FakeTeacher
 
@@ -78,6 +79,42 @@ class RunTest(unittest.TestCase):
                 self.assertIn("- 60 examples; all written by the teacher. Each was used", (folder / "scorecard.md").read_text())
                 self.assertEqual(set(store.read_json(folder / "run.json")["done"]), {"plan", "real examples", "practice", "train", "choose", "exam", "card"})
         self.assertGreater(Plain.bad, 3)
+
+    def test_the_small_model_is_loaded_while_the_examples_are_made(self):
+        """It trains on the card where it was loaded. If the loading failed, it is trained the usual way."""
+        found = [{"id": "a/b", "licence": "mit", "score": 3}]
+        texts = [{"text": " ".join(random.Random(i).choices(WORDS, k=9)) + f" about-{('red', 'green', 'blue')[i % 3]}", "source": "a/b"} for i in range(180)]
+        for name, fails in (("early", False), ("failed", True)):
+            folder, seen, asked, parts = start("sort", "fast", name=name), [], [], []
+
+            class Engine(FakeEngine):
+                def gpus(self):
+                    return [(0, 16, 0, 16), (1, 12, 0, 16)]
+
+                def room_to_load(self, size):
+                    return 1, 12
+
+                def free_gpu(self, *a, cards=None, **k):
+                    asked.append([g[0] for g in (cards or self.gpus)()])
+                    return asked[-1][0], 12
+
+                def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step, held):
+                    seen.append(gpu)
+                    if fails and gpu == 1:
+                        raise SystemExit("out of memory")
+                    while not data.exists():
+                        time.sleep(.01)
+                    on_step(1, 10)
+                    parts.append(r.p.part)
+                    super().train(data, out, gpu, free, size, held=held)
+            with mock.patch.object(find, "sources", lambda *a: found), mock.patch.object(find, "pool", lambda *a: [dict(t) for t in texts]):
+                r = Run(folder, teacher=FakeTeacher(split=0), engine_module=Engine())
+                r.p.state["overrides"], make = {"practice": 60}, r.make
+                if fails:
+                    r.make = lambda name: (r.loading[1].thread.join(), make(name))[1]
+                self.assertEqual(r.go()["model"], "trained")
+            self.assertEqual((seen, asked), (([1, 0], [[0, 1]]) if fails else ([1], [[1]])))
+            self.assertLess(parts[0], .2)       # the steps before it say nothing about how far the training is
 
     def test_answers_reach_the_teacher_and_are_asked_once(self):
         folder, asked, prompts, stops = start("sort", name="asked"), [], [], []
@@ -208,16 +245,25 @@ class RunTest(unittest.TestCase):
             self.assertLess(len(wrong), 5)
             self.assertGreater(helper.calls, lead.calls if name == "careful" else 0)
             self.assertIn("strong", (folder / "scorecard.md").read_text())
+            state = store.read_json(folder / "run.json")        # stopped just before it was written down that the check is done
+            before = state["done"].pop("check helper")
+            del state["done"]["card"]
+            store.write_json(folder / "run.json", state)
+            Run(folder, teacher=helper, lead=lead, engine_module=FakeEngine()).go()
+            after = store.read_json(folder / "run.json")["done"]["check helper"]
+            self.assertEqual((after["agree"], after["of"]), (before["agree"], before["of"]))
 
     def test_a_teacher_that_lost_the_graphics_card_is_noticed(self):
         slow = FakeTeacher()
         slow.is_local, slow.loaded, said = True, lambda: [{"name": "fake", "size": 9, "size_vram": 0}], []
-        r = Run(start("sort", name="slow"), teacher=slow, engine_module=FakeEngine())
-        with mock.patch.object(r.p, "log", said.append):
-            r.warn_if_slow()
-            r.warn_if_slow()
-        self.assertEqual(len([m for m in said if "isn't using the graphics card" in m]), 1)
-        r.p.unlock()
+        for name, more, times in (("slow", {}, 1), ("cards are elsewhere", {"remote": "sam@pc"}, 0), ("both elsewhere", {"remote": "sam@pc", "ollama_there": True}, 1)):
+            r = Run(start("sort", name=name, **more), teacher=slow, engine_module=FakeEngine())
+            with mock.patch.object(r.p, "log", said.append), mock.patch("local_decider.engine.gpus", lambda: []):
+                r.warn_if_slow()
+                r.warn_if_slow()
+            self.assertEqual(len([m for m in said if "isn't using the graphics card" in m]), times)
+            said.clear()
+            r.p.unlock()
 
     def test_a_teacher_that_is_partly_on_the_processor_is_loaded_again(self):
         for free, on_card, again in ((9, 5, 1), (3, 5, 0), (9, 10, 0)):
@@ -272,6 +318,13 @@ class RunTest(unittest.TestCase):
             got = next(iter(json.loads(said.getvalue())["answers"].values()))
             self.assertEqual(got["answer"], answer)
             self.assertGreater(got["confidence"], .5)
+            folder = store.home() / "projects" / kind
+            card = store.read_json(folder / "scorecard.json")
+            for cutoff, review in ((got["confidence"] - .001, False), (got["confidence"] + .001, True), (None, True)):
+                card["cutoffs"] = dict.fromkeys(card["cutoffs"], cutoff)
+                store.write_json(folder / "scorecard.json", card)
+                with mock.patch.object(use.engine, "Decider", Decider), mock.patch.object(use.engine, "gpus", lambda: []), mock.patch.object(use.engine, "setup", lambda *a: None):
+                    self.assertEqual(next(iter(use.Model(kind).decide("I want a blue one", extra[1:] or None).values()))["needs_review"], review)
 
     def test_good_untrained_model_is_not_trained(self):
         folder = start("sort", name="good")
@@ -279,6 +332,8 @@ class RunTest(unittest.TestCase):
         r = Run(folder, teacher=FakeTeacher(), engine_module=engine)
         r.p.state["overrides"] = SMALL
         self.assertEqual((r.go()["model"], engine.trained_times), ("untrained", 0))
+        with mock.patch("local_decider.run.connect", side_effect=SystemExit("Can't reach Ollama")):       # nothing is left to do, so it needs no teacher
+            self.assertEqual(Run(folder, engine_module=engine).go()["model"], "untrained")
 
     def test_worse_training_is_thrown_away(self):
         r = Run(start("sort", name="worse"), teacher=FakeTeacher(), engine_module=FakeEngine(untrained=.8, trained=.3))
@@ -405,6 +460,14 @@ class PartsTest(unittest.TestCase):
         self.assertAlmostEqual(report.fit_cutoff(lines), .5, delta=.03)
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": True}] * 10))      # too few to be sure
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": False}] * 40))
+        self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": i > 0} for i in range(60)]))       # 98% right, but that could be luck
+        self.assertEqual(report.fit_cutoff([{"sure": .9, "right": i > 0} for i in range(200)]), .9)
+
+    def test_a_good_tuning_set_never_makes_the_model_surer(self):
+        rows = [{"text": "x", "answers": {"q": "yes"}, "clear": {"q": True}}] * 9
+        fit = lambda *scores: report.fit_temperature(self.task("yes_no", "yes", "no"), rows, [{"q": {"yes": s, "no": 0.0}} for s in scores])
+        self.assertEqual(fit(*[1.0] * 9), 1)
+        self.assertGreater(fit(*[1.0] * 5, *[-9.0] * 4), 1)
 
     def test_unusable_pairs_are_dropped(self):
         good = {"input_1": "a cat", "right_for_1": "x", "input_2": "a dog", "right_for_2": "y", "wrong_for_both": ["z"]}

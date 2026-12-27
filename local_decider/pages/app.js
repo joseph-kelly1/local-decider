@@ -4,7 +4,8 @@
 const $ = s => document.querySelector(s), all = s => [...document.querySelectorAll(s)];
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const pct = x => `${Math.round(100 * x)}%`;
-const go = where => { if (location.hash === "#/" + where) show(); else location.hash = "#/" + where; };
+const coded = path => path.split("/").map(encodeURIComponent).join("/");      // the name of a model can have any letter in it
+const go = where => { const to = "#/" + coded(where); if (location.hash === to) show(); else location.hash = to; };
 
 let turn = 0;          // changes with every page, so an old page's timers stop
 let sentence = "", instead = null, choice = null;      // what was typed, kept while moving between pages
@@ -15,7 +16,7 @@ class Problem extends Error { constructor(said) { super(said.problem); this.said
 async function ask(path, body) {
   let answer;
   try {
-    answer = await fetch("api/" + path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    answer = await fetch("api/" + (path.startsWith("project/") ? coded(path) : path), body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   } catch { $(".gone").hidden = false; throw new Problem({ problem: "The app isn't running.", gone: true }); }
   $(".gone").hidden = true;
   const said = await answer.json().catch(() => ({ problem: "The app gave no answer that this page understands." }));
@@ -63,10 +64,19 @@ function on(selector, work) {
   }));
 }
 
+// asks again and again. A problem stays on the page until an answer comes
 async function every(seconds, work) {
   const mine = turn;
+  let shown = "", older = "";
   while (mine === turn) {
-    try { if (await work(() => mine === turn) === false) return; } catch (error) { if (!error.said?.gone) { if (mine === turn) fail(error); return; } }
+    try {
+      if (await work(() => mine === turn) === false) return;
+      if (shown && $(".bad")?.textContent === shown) { $(".bad").textContent = older; $(".bad").hidden = !older; }
+      shown = "";
+    } catch (error) { if (mine === turn && !error.said?.gone) {
+      if (!shown) older = $(".bad:not([hidden])")?.textContent || "";
+      fail(error); shown = error.message;
+    } }
     await new Promise(r => setTimeout(r, 1000 * seconds));
   }
 }
@@ -109,8 +119,7 @@ async function other() {
     `<form><label for="name">Its name or address</label><input class="text" id="name" name="host" placeholder="sam@gaming-pc" autocapitalize="off" autocomplete="off" spellcheck="false" value="${esc(settings.remote)}">
      <label for="password">Your password there</label><input class="text" id="password" type="password" autocomplete="off" placeholder="Leave empty if you log in without one">
      <p class="note">Your password is used once and never saved. This app then adds its own login key on that computer, so it can reconnect by itself. The finished model is copied here and the project's files there are removed.</p>` + buttons("Check this computer") + "</form>", "where");
-  $("form").onsubmit = event => { event.preventDefault(); $(".btn.main").click(); };
-  $(".btn.main").type = "button";
+  $("form").onsubmit = event => event.preventDefault();       // Enter also clicks the button, and that does the work
   on(".btn.main", async b => {
     const host = $("#name").value.trim(), password = $("#password").value;
     if (!host) { $("#name").focus(); throw new Problem({ problem: "Type its name or address." }); }
@@ -172,7 +181,7 @@ async function limits() {
 // --- 2 the teacher
 
 async function teacher() {
-  draw("Teacher", 2, heading("Who should teach your model?", "A larger AI writes practice examples and explains the right answers. You need it only for the training.") + waiting("Looking for what you already have."), "limits");
+  draw("Teacher", 2, heading("Who should teach your model?", "A larger AI writes practice examples and explains the right answers. You need it only for the training.") + waiting("Looking for what you already have.") + '<p class="bad" role="alert" hidden></p>', "limits");
   let before = "";
   const local = (t, where, place) => {
     const ready = t.models.length, s = where === "there" ? t.suggest_there : t.suggest, busy = t.pull.busy && t.pull.there === (where === "there");
@@ -201,7 +210,7 @@ async function connect(id) {
   const back = () => { ask("stop-sign-in", {}).catch(() => 0); go("teacher"); };
   let before = "", elsewhere = null;
   const line = (state, text, small) => `<li class="${state}"><span class="m">${state === "done" ? "✓" : ""}</span><span>${esc(text)}${small ? `<small>${esc(small)}</small>` : ""}</span></li>`;
-  draw("Teacher", 2, waiting("One moment."), back);
+  draw("Teacher", 2, waiting("One moment.") + '<p class="bad" role="alert" hidden></p>', back);
   every(1, async alive => {
     const c = await ask("connection?account=" + encodeURIComponent(id));
     if (!alive()) return false;
@@ -249,8 +258,8 @@ async function available() {
   for (const a of t.accounts.filter(a => a.signed_in)) {
     try { for (const m of (await ask("models?account=" + a.id)).models) found.push({ ...m, label: `${a.name}: ${m.name}`, group: a.name }); } catch (error) { if (error.said?.gone) throw error; }
   }
-  for (const m of t.there?.models || []) found.push({ ...m, there: true, label: nice(m.name), group: "On " + there });
-  for (const m of t.there?.models.length ? [] : t.here.models) found.push({ ...m, label: nice(m.name), group: "On this computer" });
+  for (const m of t.there?.models || []) found.push({ ...m, there: true, label: nice(m.name), group: "On " + there, suggested: m.id === t.suggestion_there.id });
+  for (const m of t.there?.models.length ? [] : t.here.models) found.push({ ...m, label: nice(m.name), group: "On this computer", suggested: m.id === t.suggestion.id });
   const free = found.filter(m => !isAccount(m.id)), paid = found.filter(m => isAccount(m.id));
   const usable = m => m && found.some(f => f.id === m);
   const cheap = (free.find(m => m.good) || paid.find(m => m.role === "helper") || free[0] || paid[0])?.id, strong = (paid.find(m => m.role === "lead") || free.filter(m => m.id !== cheap).sort((a, b) => b.good - a.good || b.gb - a.gb)[0])?.id;
@@ -280,7 +289,7 @@ async function choose() {
   if (!choice) return go("team");
   const mine = turn, a = await available(), c = choice;
   if (mine !== turn) return;
-  const list = (id, label, now, text) => `<label for="${id}">${label}</label><select id="${id}">${[...new Set(a.found.map(m => m.group))].map(g => `<optgroup label="${esc(g)}">${a.found.filter(m => m.group === g).map(m => `<option value="${esc(m.id)}"${m.id === now ? " selected" : ""}>${esc(m.label)}${m.about ? esc(": " + m.about) : m.id === "gemma4:26b-a4b" ? ": the one we tested most" : ""}</option>`).join("")}</optgroup>`).join("")}</select><p class="lead" style="margin:8px 0 0;font-size:14px">${text}</p>`;
+  const list = (id, label, now, text) => `<label for="${id}">${label}</label><select id="${id}">${[...new Set(a.found.map(m => m.group))].map(g => `<optgroup label="${esc(g)}">${a.found.filter(m => m.group === g).map(m => `<option value="${esc(m.id)}"${m.id === now ? " selected" : ""}>${esc(m.label)}${m.about ? esc(": " + m.about) : m.suggested ? ": the one we suggest" : ""}</option>`).join("")}</optgroup>`).join("")}</select><p class="lead" style="margin:8px 0 0;font-size:14px">${text}</p>`;
   draw("Teacher", 2, heading("Choose the models") + (c.two ? list("lead", "Leads", c.lead, "Asks you the questions, plans, and checks the work. Take the strongest you have.") + list("helper", "Helps", c.helper, "Writes and sorts hundreds of examples. Take a cheaper or a free one.")
     : list("one", "Does everything", c.one, "It asks you the questions, plans, and writes and sorts hundreds of examples.")) + buttons("Use these"), "team");
   on(".btn.main", () => {
@@ -356,7 +365,7 @@ function training(p) {
   const paint = p => {
     const spent = p.steps.reduce((t, s) => t + (s.state === "later" ? 0 : s.seconds || 0), 0), share = spent / Math.max(1, spent + p.left), going = p.running && !p.problem;
     const now = p.waiting ? "Waiting for your other model to finish" : p.steps.find(s => s.state === "now");
-    const left = p.waiting ? "" : `<span>About</span><strong>${duration(p.left)}</strong><span>left${going ? "" : ", when it continues"}</span>`;
+    const left = p.waiting ? "" : `${p.left < 50 ? "" : "<span>About</span>"}<strong>${duration(p.left)}</strong><span>left${going ? "" : ", when it continues"}</span>`;
     const line = s => {
       const pill = PILLS[s.kind];
       return `<li class="${s.state === "later" ? "" : s.state}${s.state === "now" && !going ? " still" : ""}"><span class="m">${s.state === "done" ? "✓" : ""}</span><span>${esc(s.words)}${s.state === "now" ? `<small>${s.of && s.what !== "practised" ? `${s.done} of ${s.of} ${s.what}` : s.of ? pct(s.done / s.of) : ""}</small>` : ""}</span>${pill[1] && s.state !== "later" ? `<span class="pill ${pill[0]}">${pill[1]}</span>` : "<span></span>"}<span class="t">${s.state === "later" ? s.seconds >= 20 ? "about " + duration(s.seconds).replace("less than ", "") : "" : clock(s.seconds || 0)}</span></li>`;
@@ -367,7 +376,12 @@ function training(p) {
       draw("Training", 5, heading(p.problem ? "It stopped" : p.waiting ? "Next in line" : going ? "Making your model" : "Paused", p.problem ? "" : p.waiting ? "Your other model is being trained. This one begins by itself afterwards." : going ? "You can close this page. It carries on, also after a restart: just open the app again." : "Everything so far is saved.") +
         (p.problem ? `<p class="lead">${esc(p.problem)}</p>` : "") + `<div class="left"></div><div class="meter"><i></i></div><div id="steps"></div>` +
         `<p class="bad" role="alert" hidden></p><div class="go">${going ? '<button class="btn">Pause</button>' : `<button class="btn main">${p.problem ? "Try again" : "Continue"}</button>`}</div>`, "models");
-      on(".go .btn", async b => { b.textContent = going ? "Saving…" : "Starting…"; await ask(`project/${p.id}/${going ? "pause" : "go-on"}`, {}); show(); });
+      on(".go .btn", async b => {
+        const was = b.textContent;
+        b.textContent = going ? "Saving…" : "Starting…";
+        try { await ask(`project/${p.id}/${going ? "pause" : "go-on"}`, {}); } catch (error) { b.textContent = was; throw error; }
+        show();
+      });
     }
     $(".left").innerHTML = left;
     $(".meter i").style.width = pct(share);
@@ -430,23 +444,29 @@ function many(p) {
     const mine = turn, texts = $("textarea").value.split("\n").map(t => t.trim()).filter(Boolean), rows = [], said = $("#said");
     if (!texts.length) throw new Problem({ problem: "Paste at least one text." });
     const cell = r => r.problem ? [r.problem, "", ""] : [Object.values(r.answers).map(a => a.answer).join(", "), pct(Math.min(...Object.values(r.answers).map(a => a.confidence))), Object.values(r.answers).some(a => a.needs_review) ? "check" : ""];
-    for (let i = 0; i < texts.length; i += 10) {
-      b.textContent = `${i} of ${texts.length}…`;
-      rows.push(...(await ask(`project/${p.id}/decide`, { texts: texts.slice(i, i + 10) })).results.map((r, j) => [texts[i + j], ...cell(r)]));
-      if (mine !== turn) return;
-      said.innerHTML = `<table><tr><th>Text</th><th>Answer</th><th>Sure</th></tr>${rows.map(r => `<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td><td>${r[2]}${r[3] ? " · check" : ""}</td></tr>`).join("")}</table>`;
+    try {
+      for (let i = 0; i < texts.length; i += 10) {
+        b.textContent = `${i} of ${texts.length}…`;
+        rows.push(...(await ask(`project/${p.id}/decide`, { texts: texts.slice(i, i + 10) })).results.map((r, j) => [texts[i + j], ...cell(r)]));
+        if (mine !== turn) return;
+        said.innerHTML = `<table><tr><th>Text</th><th>Answer</th><th>Sure</th></tr>${rows.map(r => `<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td><td>${r[2]}${r[3] ? " · check" : ""}</td></tr>`).join("")}</table>`;
+      }
+    } finally {       // after a problem in the middle too: the answers so far can still be saved
+      b.textContent = "Decide";
+      if (mine === turn && rows.length) said.insertAdjacentHTML("beforeend", `<div class="go"><a class="btn" download="${esc(p.id)}.csv" href="${URL.createObjectURL(table(rows))}">Save as a table</a></div>`);
     }
-    b.textContent = "Decide";
-    // a leading = + - or @ would be run as a formula by a spreadsheet
-    const field = t => `"${String(t).replace(/^([=+\-@])/, "'$1").replaceAll('"', '""')}"`;
-    const file = new Blob(["\ufeff" + [["text", "answer", "sure", "check"], ...rows].map(r => r.map(field).join(",")).join("\r\n")], { type: "text/csv" });
-    said.insertAdjacentHTML("beforeend", `<div class="go"><a class="btn" download="${esc(p.id)}.csv" href="${URL.createObjectURL(file)}">Save as a table</a></div>`);
   });
+}
+
+function table(rows) {
+  // a leading = + - or @ would be run as a formula by a spreadsheet
+  const field = t => `"${String(t).replace(/^([=+\-@])/, "'$1").replaceAll('"', '""')}"`;
+  return new Blob(["\ufeff" + [["text", "answer", "sure", "check"], ...rows].map(r => r.map(field).join(",")).join("\r\n")], { type: "text/csv" });
 }
 
 function code(p) {
   const o = p.changing ? ' --options "first" "second"' : "", l = p.changing ? ', ["first", "second"]' : "";
-  const parts = [["On the command line", `local-decider decide ${p.id} "your text"${o}`], ["In Python", `from local_decider import load\n\nmodel = load("${p.id}")\nprint(model("your text"${l}))\n# {'answer': …, 'confidence': 0.97, 'sure': True, …}`]];
+  const parts = [["On the command line", `local-decider decide ${/^[\w.-]+$/.test(p.id) ? p.id : JSON.stringify(p.id)} "your text"${o}`], ["In Python", `from local_decider import load\n\nmodel = load(${JSON.stringify(p.id)})\nprint(model("your text"${l}))\n# {'answer': …, 'confidence': 0.97, 'sure': True, …}`]];
   draw("Finished", 6, heading("In your own programs", "It runs on your computer and needs no internet. It always picks one of its answers and says how sure it is.") + parts.map(([t, c], i) => `<h2>${t}</h2><button class="btn small copy" data-i="${i}">Copy</button><pre>${esc(c)}</pre>`).join(""), "model/" + p.id);
   on(".copy", b => copy(b, parts[b.dataset.i][1]));
 }

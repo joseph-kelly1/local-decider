@@ -1,5 +1,7 @@
 """The browser app, run as its own program with stand-ins for the teacher and the training (demo.py)."""
+import contextlib
 import http.client
+import io
 import json
 import os
 import socket
@@ -12,6 +14,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 from local_decider import engine, jobs, machine, remote, store, system, timing, web
 
@@ -89,7 +92,7 @@ class App(unittest.TestCase):
         self.assertEqual((code, headers["Location"]), (303, "/"))
         self.assertIn("HttpOnly; SameSite=Strict", headers["Set-Cookie"])
         self.assertIn(b"app.js", self.raw("GET", "/", Cookie=cookie)[1])
-        for path in ("/../web.py", "/..%2fweb.py", "//etc/passwd", "/fonts.txt"):
+        for path in ("/../web.py", "/../pages/app.js", "/..%2fweb.py", "//etc/passwd", "/fonts.txt"):
             self.assertEqual(self.raw("GET", path, Cookie=cookie)[0], 404, path)
         # another website can't make the browser start something here
         for headers in ({"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
@@ -123,6 +126,39 @@ class App(unittest.TestCase):
         with tempfile.TemporaryDirectory() as other, mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": other}):
             self.assertIsNone(web.already_open([real]))     # open, but it belongs to somebody else
 
+    def test_the_browser_starts_without_the_key(self):
+        """Other users can read its command line on Linux. What is there works only for the person who started the app."""
+        opened = []
+        with mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": str(self.home)}), mock.patch.object(web.accounts, "has_browser", lambda: True), mock.patch.object(web.webbrowser, "open", opened.append), contextlib.redirect_stdout(io.StringIO()) as said:
+            web.serve(port=self.port)
+        self.assertIn(self.key, said.getvalue())
+        self.assertNotIn(self.key, opened[0])
+        code, _, headers = self.raw("GET", opened[0].split(str(self.port))[1])
+        self.assertEqual(code, 303)
+        self.assertIn(self.key, headers["Set-Cookie"])
+        self.assertEqual(self.raw("GET", "/", Cookie=f"local-decider-{self.port}={web.browser_key(self.key)}")[0], 403)
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        with mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": str(self.home)}):
+            app = web.server(port=port)
+        threading.Thread(target=app.serve_forever, daemon=True).start()
+        self.addCleanup(app.server_close)
+        self.addCleanup(app.shutdown)
+        for mine, host, source, wanted in ((True, "127.0.0.1", "", 303), (False, "127.0.0.1", "", 403), (True, "evil.example", "", 403), *([(True, "127.0.0.1", "127.0.0.2", 403)] if sys.platform == "linux" else [])):
+            with self.subTest(mine=mine, host=host, source=source), mock.patch.object(web, "same_person", lambda *_: mine):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=60, source_address=source and (source, 0) or None)
+                c.request("GET", "/?key=" + web.browser_key(self.key), headers={"Host": f"{host}:{port}"})
+                self.assertEqual(c.getresponse().status, wanted)
+                c.close()
+        if os.path.exists("/proc/net/tcp") and os.getuid():
+            with socket.create_connection(("127.0.0.1", self.port)) as c, mock.patch.dict(os.environ):
+                os.environ.pop("WSL_DISTRO_NAME", None)
+                ports = self.port, c.getsockname()[1]
+                self.assertTrue(web.same_person(*ports))
+                with mock.patch.object(os, "getuid", lambda me=os.getuid(): me + 1):
+                    self.assertFalse(web.same_person(*ports))
+
     def test_a_download_says_where_it_goes(self):
         with mock.patch.object(web, "settings", lambda: {"remote": "sam@pc"}), mock.patch.object(web.threading, "Thread"), mock.patch.dict(web._pull, clear=True):
             self.assertIs(web.pull({"model": "m", "there": False})["there"], False)     # the page compares it with true and false
@@ -141,6 +177,24 @@ class App(unittest.TestCase):
         self.assertFalse((self.home / "projects" / name).exists())
         self.ask("project/" + name, status=404)
         self.ask("project/..", status=404)
+
+    def test_every_name_in_the_list_opens_and_no_name_leaves_the_folder(self):
+        projects, outside = self.home / "projects", self.home / "outside"
+        for folder in (projects / "Spam filter", projects / "größe", projects / "50% off", projects / "a" / "b", projects, outside):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "run.json").write_text(json.dumps({"sentence": "Is it spam?", "mode": "fast", "done": {}}))
+        self.assertEqual(sorted(p["id"] for p in self.ask("everything")["projects"]), ["50% off", "Spam filter", "größe"])
+        for name in ("50% off", "Spam filter", "größe"):
+            self.assertEqual(self.ask("project/" + quote(name))["id"], name)
+        self.ask("settings", {"teacher": "gemma4:26b-a4b"})
+        self.ask("make", {"sentence": "Sort my messages", "instead": "../outside"})
+        for name in ("", ".", "..", "../outside", "a/b", "a/../../outside", "..\\outside", ".\\Spam filter", str(outside), "C:", "C:\\", "C:Spam filter", "\0"):
+            for sent in {quote(name, safe=""), quote(quote(name, safe=""), safe="")}:
+                self.assertEqual(self.ask(f"project/{sent}", status=404)["problem"], "There is no such model.")
+                self.ask(f"project/{sent}/remove", {}, status=404)
+        for sent in ("../outside", "%2e%2e/outside", "a/b"):
+            self.ask("project/" + sent, status=404)
+        self.assertTrue((outside / "run.json").exists() and (projects / "a" / "b" / "run.json").exists())
 
     def test_pause_and_go_on(self):
         self.app.kill()

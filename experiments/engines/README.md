@@ -68,7 +68,7 @@ Checking one option at a time matters: DeBERTa large with all options in one inp
 
 ## Run it
 
-These scripts belong to an older version of the app and don't run with today's. Check out commit `efeb081` first (2026-12-25, before DeBERTa replaced Kev).
+These scripts belong to an older version of the app and don't run with today's. Check out commit `efeb081` first (2026-12-25, before DeBERTa replaced Kev). `cpu.py` and the `tune` step of `real.py` were added later, so then run `git checkout main -- experiments/engines experiments/m2` in the main folder of the repo.
 
 Download the models into the Hugging Face cache first (names at the top of `bench.py`). M1's projects and data, and M2's Cosmos files, must exist.
 
@@ -76,4 +76,5 @@ Download the models into the Hugging Face cache first (names at the top of `benc
 |---|---|
 | `bench.py` | trains and scores one model on one set |
 | `real_sets.py` | makes the sets of real messages |
-| [`../m2/real.py`](../m2/real.py) | makes the story sets |
+| `cpu.py` | the time per message without a GPU |
+| [`../m2/real.py`](../m2/real.py) | makes the story sets, and the one that every story model tunes on (`python3 real.py tune`) |

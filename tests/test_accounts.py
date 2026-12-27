@@ -72,6 +72,34 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(attempt.state["phase"], "stopped")
         self.assertIsNotNone(attempt.process.poll())
 
+    def test_stopping_before_the_program_has_started(self):
+        start = accounts._start
+        for key in accounts.PROVIDERS:
+            stopped = threading.Event()
+            with mock.patch.object(accounts, "_start", lambda *a, **k: stopped.wait(10) and start(*a, **k)):
+                attempt = self.sign_in(key)
+                attempt.stop()
+                stopped.set()
+                attempt.thread.join(10)
+            self.assertFalse(attempt.thread.is_alive(), key)
+            self.assertIsNotNone(attempt.process.poll())
+            self.assertEqual(attempt.state["phase"], "stopped")
+        self.assertEqual(list(self.dir.glob("*.in")), [])
+
+    def test_a_sign_in_that_ends_during_the_question_says_why(self):
+        attempt, said, asked = self.sign_in("google"), io.StringIO(), []
+        self.until(attempt, "waiting")
+
+        def typed(question):
+            asked.append(question)
+            self.assertEqual(len(asked), 1)
+            accounts._stop(attempt.process)
+            self.until(attempt, "failed")
+            return "good"
+        with mock.patch("builtins.input", typed), contextlib.redirect_stdout(said), self.assertRaisesRegex(SystemExit, "didn't accept the code"):
+            cli.follow(attempt)
+        self.assertNotIn("look like the code", said.getvalue())
+
     def test_chatgpt_both_ways(self):
         self.assertEqual(self.until(self.sign_in("chatgpt"), "done")["url"], "https://auth.openai.com/x")
         self.assertEqual(self.until(self.sign_in("chatgpt", here=False), "done")["code"], "AB-12")
@@ -100,6 +128,18 @@ class AccountsTest(unittest.TestCase):
         got = accounts.Account("claude").ask("write", schema)
         self.assertEqual(list(got), ["1. bank account", "1._bank_account", "sorts"])
         self.assertEqual([list(x) for x in got["sorts"]], [["for the first", long + "a", long + "b"]] * 2)
+
+    def test_models_are_asked_for_again_after_a_failure(self):
+        google = accounts.PROVIDERS["google"]
+        (self.dir / "offline").touch()
+        self.assertRaisesRegex(teacher.TeacherError, "network is unreachable", google.models)
+        (self.dir / "offline").unlink()
+        self.assertEqual(google.suggested("lead"), "gemini-9-pro")
+        with mock.patch.object(google, "find_models", side_effect=AssertionError("asked twice")):
+            self.assertEqual(len(google.models()), 2)
+        with mock.patch.object(accounts, "_run", side_effect=[(0, "", ""), (0, "gemini-9-pro", "")]):       # it ended well and named none
+            new = accounts.Google()
+            self.assertEqual([len(new.models()), len(new.models())], [0, 1])
 
     def test_connecting_from_the_command_line(self):
         said = io.StringIO()
@@ -137,6 +177,13 @@ class AccountsTest(unittest.TestCase):
         self.assertLess(len(started), 16)
         self.assertRaises(SystemExit, list, teacher.ahead(Teacher(), lambda n: sys.exit("no"), range(9)))
 
+    def test_which_ollama_is_on_this_computer(self):
+        with mock.patch.object(teacher, "_container_addresses", lambda: ["http://172.17.0.12:11434"]), mock.patch.object(teacher, "_call"):
+            for given, url, local in (("[::1]:11434", "http://[::1]:11434", True), ("[::]:9", "http://127.0.0.1:9", True), ("http://[2001:db8::5]", "http://[2001:db8::5]:11434", False), ("0.0.0.0", "http://127.0.0.1:11434", True),
+                                      ("localhost", "http://localhost:11434", True), ("https://box", "https://box:443", False), ("172.17.0.12", "http://172.17.0.12:11434", True), ("172.17.0.1", "http://172.17.0.1:11434", False)):
+                server = teacher.Server(given)
+                self.assertEqual((server.url, server.is_local), (url, local))
+
     def test_a_model_the_user_pinned_in_ollama_stays_pinned(self):
         """Ollama goes by the last request, so an ordinary one would end that."""
         for until, stays in (("2319-04-07T18:34:24Z", -1), ("2026-01-01T10:00:00Z", "10m"), (None, "10m")):
@@ -149,6 +196,13 @@ class AccountsTest(unittest.TestCase):
             with mock.patch.object(teacher, "_call", ollama), mock.patch.object(teacher, "find_ollama", lambda address=None: "http://box"):
                 teacher.Ollama("m").plain("q", 1, 0)
             self.assertEqual([(r["keep_alive"], r["options"]["num_ctx"]) for r in asked], [(stays, 32768 if there else teacher.CONTEXT)])
+
+    def test_a_model_given_without_its_tag_is_found_among_the_loaded_ones(self):
+        there = [{"name": "mine:latest", "context_length": 32768}, {"name": "mine:7b"}, {"name": "other:latest"}]
+        with mock.patch.object(teacher, "_call", lambda url, path, *a, **k: {"models": there} if path in ("/api/tags", "/api/ps") else {}), mock.patch.object(teacher, "find_ollama", lambda address=None: "http://box"):
+            for given in ("mine", "mine:latest"):       # projects keep the name as it was typed, so it has to stay like that
+                o = teacher.Ollama(given)
+                self.assertEqual((o.model, o.context, [m["name"] for m in o.loaded()]), (given, 32768, [given, "mine:7b", "other:latest"]))
 
     def test_ollama_gets_as_many_requests_as_it_does_at_once(self):
         class Server:
@@ -227,6 +281,11 @@ class AccountsTest(unittest.TestCase):
     def test_only_the_providers_own_pages_are_shown(self):
         text = "https://evil.example/claude.ai https://claude.ai.evil.example/x https://notclaude.ai/x \x1b[1mhttps://claude.ai/yes\x1b[0m."
         self.assertEqual(list(accounts._links(text, accounts.Claude.hosts)), ["https://claude.ai/yes"])
+        for elsewhere in ("claude.ai:443@evil.example/x", "claude.ai:@evil.example", "claude.ai@evil.example/x", "claude.ai:443.evil.example/x", "claude.ai\\@evil.example/x", "claude.ai:443\\@evil.example/x", "claude.ai%2f@evil.example/x", "evil.example#.claude.ai/x"):
+            self.assertEqual(list(accounts._links("https://" + elsewhere, accounts.Claude.hosts)), [], elsewhere)
+        self.assertEqual(list(accounts._links("https://claude.ai/x\u202eexample", accounts.Claude.hosts)), ["https://claude.ai/x"])      # turns the rest of the line around on the screen
+        for good in ("https://claude.ai:443/x?a=b@c", "https://claude.ai", "https://claude.ai?x=1", "https://platform.claude.com/oauth/code?redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback&scope=user:profile+a#b"):
+            self.assertEqual(list(accounts._links(f"Open {good}\n", accounts.Claude.hosts)), [good])
 
     def test_kinds_of_trouble(self):
         for said, kind in (("You've hit your limit · resets 3pm", accounts.LimitReached), ("Error 429 Too Many Requests", accounts.LimitReached), ("Not logged in · Please run /login", accounts.SignedOut), ("the word limit of 20", accounts.TeacherError)):

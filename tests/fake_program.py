@@ -60,6 +60,7 @@ elif name == "codex":
 elif name == "agy":
     if args == ["login", "--status"]: sys.exit(not signed_in.exists())
     if args == ["logout"]: signed_in.unlink(); sys.exit()
+    if args == ["models"] and (here / "offline").exists(): sys.stderr.write("network is unreachable\n"); sys.exit(1)
     if args == ["models"]: say("Available models:\n  gemini-9-pro\n  gemini-9-flash"); sys.exit()
     if args[0] == "login":
         say("Open this URL:\n\n  https://accounts.google.com/o/oauth2/auth?x=1\n\nPaste the authorization code:")

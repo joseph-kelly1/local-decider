@@ -38,6 +38,13 @@ def quick(net, torch, half=False):
         if isinstance(m, lib.DisentangledSelfAttention): m.forward = types.MethodType(forward, m)
 
 
+
+def library(net):
+    """The library's own attention again: the engine puts its quicker one in by itself."""
+    for m in net.modules():
+        if type(m).__name__ == "DisentangledSelfAttention": m.__dict__.pop("forward", None)
+
+
 if __name__ == "__main__":
     import torch, engine_worker as w
     m = w.Model(sys.argv[1] if len(sys.argv) > 1 else "large", "cuda"); print({k: getattr(m.net.config, k, None) for k in ("position_buckets", "share_att_key", "pos_att_type", "norm_rel_ebd", "conv_kernel_size", "hidden_dropout_prob", "attention_probs_dropout_prob")})
@@ -57,5 +64,5 @@ if __name__ == "__main__":
             except torch.OutOfMemoryError: print(tag, (n, L), "out of memory", flush=True); m.net.zero_grad()
             m.net.eval()
         return out
-    a = run("library"); quick(m.net, torch); b = run("quick")
+    library(m.net); a = run("library"); quick(m.net, torch); b = run("quick")
     for k in a: print(k, "largest difference in score", round(float((a[k] - b[k]).abs().max()), 4), "of", round(float(a[k].abs().max()), 2))

@@ -1,7 +1,7 @@
 """The few questions the person is asked before a run. Everything after them needs nobody."""
 import re
 
-from .plan import TEXT, in_sentence, listing, obj
+from .plan import ANSWERED, TEXT, in_sentence, listing, obj
 from .teacher import ask_checked
 
 FEWEST, MOST = 3, 6
@@ -77,7 +77,7 @@ def request(sentence, answers):
     """The sentence and the person's answers as one text, for every request to the teacher."""
     if not answers:
         return sentence
-    return sentence + "\n\nThe same person then answered these questions. Where the sentence is less clear, their answers decide:\n" + "\n".join(f"- {a['question']} Answer: {a['answer']}" for a in answers)
+    return sentence + ANSWERED + "\n" + "\n".join(f"- {a['question']} Answer: {a['answer']}" for a in answers)
 
 
 def drop_useless(teacher, sentence, asked, seed, log):

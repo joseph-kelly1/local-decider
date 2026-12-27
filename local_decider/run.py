@@ -97,23 +97,24 @@ class Run:
 
     def check_helper(self, name="tuning"):
         """Compare the two models on examples the helper was sure about. If they differ too often, the lead model labels from now on."""
-        rows = self.rows(name)
-        some = random.Random(self.p.state["seed"]).sample([r for r in rows if all(r["clear"].values())] or rows, k=min(CHECKED, len(rows), sum(all(r["clear"].values()) for r in rows) or len(rows)))
-        options = [r["options"] for r in some] if pick.is_pick(self.task) else None
-        mine = self.second([r["text"] for r in some], self.p.path("helper.check.jsonl"), self.seed(name) + 8000, range(len(some)), options)
-        agree = sum(all(v[k][0] == a for k, a in r["answers"].items()) for r, v in zip(some, mine)) / len(some)
-        self.p.log(f"  the two models agree on {agree:.0%} of {len(some)} examples")
-        if agree < AGREE:
-            self.p.log("  that's too little, so the lead model labels all the examples itself")
-            self.p.state["lead_labels"] = True
+        rows, state = self.rows(name), self.p.state
+        if "agreed" not in state:       # saved, because the new labels would change which examples are compared
+            some = random.Random(state["seed"]).sample([r for r in rows if all(r["clear"].values())] or rows, k=min(CHECKED, len(rows), sum(all(r["clear"].values()) for r in rows) or len(rows)))
+            options = [r["options"] for r in some] if pick.is_pick(self.task) else None
+            mine = self.second([r["text"] for r in some], self.p.path("helper.check.jsonl"), self.seed(name) + 8000, range(len(some)), options)
+            agree = sum(all(v[k][0] == a for k, a in r["answers"].items()) for r, v in zip(some, mine)) / len(some)
+            self.p.log(f"  the two models agree on {agree:.0%} of {len(some)} examples")
+            state.update(agreed={"agree": round(agree, 3), "of": len(some)}, lead_labels=agree < AGREE)
             self.p.save()
+        if state["lead_labels"]:
+            self.p.log("  that's too little, so the lead model labels all the examples itself")
             votes = self.label([r["text"] for r in rows], self.p.path(f"{name}.again.jsonl"), self.seed(name) + 8500, [r["options"] for r in rows] if pick.is_pick(self.task) else None)
             write_jsonl(self.p.path(f"{name}.rows.jsonl"), [{**r, **self.settled(self.task, v, r.get("options"))} for r, v in zip(rows, votes)])
-        return {"agree": round(agree, 3), "of": len(some)}
+        return state["agreed"]
 
     def warn_if_slow(self):
         """Ollama can lose the graphics card while it runs, for example in Docker after a system update. It then says nothing and gets very slow."""
-        if self._slow or not self._teacher or not getattr(self._teacher, "is_local", False) or not self.engine.gpus():
+        if self._slow or not self._teacher or not getattr(self._teacher, "is_local", False) or not self.ollama_cards():
             return
         try:
             if any(m["name"] == self._teacher.model and m.get("size") and not m.get("size_vram") for m in self._teacher.loaded()):
@@ -132,12 +133,16 @@ class Run:
         except (TeacherError, KeyError):
             pass
 
+    def ollama_cards(self):
+        """The graphics cards of the computer that Ollama runs on, which isn't always the one that trains."""
+        return (engine if self.p.state.get("remote") and not self.p.state.get("ollama_there") else self.engine).gpus()
+
     def cramped(self, server, name):
         """Is part of this model on the processor although the graphics cards have room for it?"""
         for m in server.loaded():
             missing = (m.get("size", 0) - m.get("size_vram", 0)) / 2 ** 30
             if m["name"] == name and missing > .01 * m.get("size", 0) / 2 ** 30:
-                return sum(g[1] - 1 for g in self.engine.gpus()) > 1.2 * missing + 1
+                return sum(g[1] - 1 for g in self.ollama_cards()) > 1.2 * missing + 1
         return False
 
     def step(self, name, title, work):
@@ -151,8 +156,14 @@ class Run:
 
     def telling(self, what, share=1.0):
         """A function that notes how far the current step is, for the time left. `share`: how much of the rest of the step this part is."""
-        start = self.p.part
-        return lambda done, of: self.p.tell(start + (1 - start) * share * min(1, done / max(1, of)), what, min(done, of), of)
+        start = None
+
+        def tell(done, of):
+            nonlocal start
+            if start is None:       # only now, because a model that is loaded early gets this function some steps before it is used
+                start = self.p.part
+            self.p.tell(start + (1 - start) * share * min(1, done / max(1, of)), what, min(done, of), of)
+        return tell
 
     @property
     def task(self):
@@ -711,10 +722,12 @@ class Run:
 
     def go(self):
         try:
+            if self.p.done("card"):     # nothing is left to do, so it needs no teacher and no other computer
+                return read_json(self.p.path("scorecard.json"))
             if not self.p.done("practice"):
                 self.load_whole()
             self.interview()
-            if hasattr(self.engine, "setup") and not self.p.done("card") and not self.engine.installed():
+            if hasattr(self.engine, "setup") and not self.engine.installed():
                 self.p.state["done"].pop("install", None)
                 self.step("install", "getting the training program ready", lambda: self.engine.setup(self.p.log))
             self.step("plan", "planning the task", self.plan)

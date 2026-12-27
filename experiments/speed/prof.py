@@ -2,9 +2,9 @@ import sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parents[2] / "local_decider"))
 import torch, engine_worker as w
-from attention import quick
+from attention import library, quick
 m = w.Model("large", "cuda"); m.net.deberta.embeddings.requires_grad_(False)
-if "lib" not in sys.argv: quick(m.net, torch)
+library(m.net) if "lib" in sys.argv else quick(m.net, torch)
 m.net.train()
 def pairs(n, L): return [torch.randint(5, 120000, (L,)).tolist() for i in range(n)]
 def step(ps): (m.forward(ps).sum() * 128).backward(); m.net.zero_grad()

@@ -20,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from . import accounts, engine, jobs, machine, pick, remote, system, timing, use
 from .run import projects_dir, start
@@ -250,10 +250,10 @@ def sign_out(q):
 # --- projects ------------------------------------------------------------------------------------------------------------------------------
 
 def folder_of(name):
-    folder = projects_dir() / name
-    if not re.fullmatch(r"[\w][\w.-]*", name) or not (folder / "run.json").exists():
+    """Only a name that is in the projects folder, letter for letter. So no name can lead out of it, and every name that --name made works."""
+    if name not in os.listdir(projects_dir()) or not (projects_dir() / name / "run.json").exists():
         raise Refused("There is no such model.", 404)
-    return folder
+    return projects_dir() / name
 
 
 def phase(folder, state, job):
@@ -303,7 +303,7 @@ def make(q):
         raise Refused("Choose a teacher first.")
     if q.get("instead"):        # the person went back and changed the sentence: the first try isn't needed any more
         old = projects_dir() / str(q["instead"])
-        if (old / "run.json").exists() and re.fullmatch(r"[\w][\w.-]*", old.name):
+        if q["instead"] in os.listdir(projects_dir()) and (old / "run.json").exists():
             state = read_json(old / "run.json")
             if "plan" not in state["done"] and not state.get("answers"):
                 if state["sentence"] == sentence and state.get("no_search") == (not q.get("search", True)) and (state["teacher"], state["lead"]) == (s["teacher"], s["lead"]):
@@ -467,13 +467,18 @@ class Handler(BaseHTTPRequestHandler):
         given = re.search(rf"(?:^|; ){self.cookie}=([\w-]+)", self.headers.get("Cookie", ""))
         return bool(given) and hmac.compare_digest(given[1], self.key)
 
+    def from_here(self):
+        """Did the person who started the app open this page, on this computer and at the app's own address? Another name for it means that a strange page led the browser here."""
+        return self.client_address[0] == self.connection.getsockname()[0] == self.headers.get("Host", "").split(":")[0] and same_person(self.server.server_address[1], self.client_address[1])
+
     def do_GET(self):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path == "/hello":
             return self.send(200, {"app": "local-decider", "proof": proof(self.key, q.get("ask", ""), self.server.server_address[1])})
         if url.path == "/" and "key" in q:
-            if not hmac.compare_digest(q["key"].encode(), self.key.encode()):
+            given = q["key"].encode()
+            if not hmac.compare_digest(given, self.key.encode()) and not (hmac.compare_digest(given, browser_key(self.key).encode()) and self.from_here()):
                 return self.closed()
             return self.send(303, b"", Location="/", Set_Cookie=f"{self.cookie}={self.key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
         if not self.known():
@@ -500,7 +505,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def answer(self, what, q, table):
         try:
-            part = what.split("/")
+            part = [unquote(p) for p in what.split("/")]       # after the split, so that %2F stays inside a name
             if part[0] == "project" and len(part) == 2 and table is LOOK:
                 return self.send(200, project(part[1]))
             if part[0] == "project" and len(part) == 3 and table is DO and part[2] in WITH:
@@ -533,6 +538,21 @@ def the_key():
 def proof(key, ask, port):
     """Shows that an app knows the key without giving it away. With the port, so that a program can't pass the question on to an app at another one."""
     return hmac.new(key.encode(), f"{port} {ask}".encode(), "sha256").hexdigest()
+
+
+def browser_key(key):
+    """Stands for the key in the link that starts the browser. On Linux every user can read a browser's command line, so this one works only for the person who started the app."""
+    return hmac.new(key.encode(), b"browser", "sha256").hexdigest()
+
+
+def same_person(port, theirs):
+    """Did this person, or root, open the connection from port `theirs` of this computer? Where the system doesn't tell, other users can't read the command line either."""
+    tables = [t.read_text() for t in (Path("/proc/net/tcp"), Path("/proc/net/tcp6")) if os.access(t, os.R_OK)]
+    if not tables or os.environ.get("WSL_DISTRO_NAME"):      # there the browser runs in Windows
+        return True
+    rows = [line.split() for table in tables for line in table.splitlines()[1:]]
+    owners = {int(r[7]) for r in rows if [int(end.rsplit(":", 1)[1], 16) for end in r[1:3]] == [theirs, port]}
+    return bool(owners) and owners <= {0, os.getuid()}
 
 
 def already_open(ports):
@@ -574,7 +594,7 @@ def server(address="127.0.0.1", port=0):
 
 def serve(address="127.0.0.1", port=0, browser=True):
     projects_dir().mkdir(parents=True, exist_ok=True)
-    open_it = lambda link: browser and accounts.has_browser() and webbrowser.open(link)
+    open_it = lambda link: browser and accounts.has_browser() and webbrowser.open(link.replace(the_key(), browser_key(the_key())))
     there = already_open([port] if port else PORTS)
     if there:
         link = f"http://127.0.0.1:{there}/?key={the_key()}"
@@ -583,7 +603,7 @@ def serve(address="127.0.0.1", port=0, browser=True):
         return
     s = server(address, port)
     port = s.server_address[1]
-    link = f"http://{'127.0.0.1' if address in ('0.0.0.0', '127.0.0.1') else address}:{port}/?key={the_key()}"
+    link = f"http://{'127.0.0.1' if address == '0.0.0.0' else s.server_address[0]}:{port}/?key={the_key()}"
     jobs.carry_on()
     print(f"Local Decider is open in your browser:\n\n  {link}\n\nKeep that link to yourself: whoever has it can use the app.", flush=True)
     if address not in ("127.0.0.1", "localhost"):

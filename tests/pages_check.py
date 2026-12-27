@@ -30,6 +30,8 @@ try:
             main = lambda: page.locator(".btn.main").click()
             page.goto(f"http://127.0.0.1:{port}/?key={(home / 'web-key').read_text()}")
             if name == "phone": seen("Your models"); page.get_by_text("Change computer or teacher").click()
+            seen("Where should"); page.get_by_text("On another computer of mine").click(); main(); seen("Connect your other computer")
+            page.locator("#password").press("Enter"); seen("Type its name or address."); page.locator(".back").click()       # Enter does what the button does
             seen("Where should"); main(); seen("Graphics card"); main(); seen("How much may it use"); main()
             seen("Who should teach"); main(); seen("One AI or two?"); main(); seen("What should it decide?")
             page.locator("textarea").fill("Sort messages from customers"); main()

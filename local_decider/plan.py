@@ -6,6 +6,7 @@ from .teacher import Aside, ask_checked
 
 TEXT = {"type": "string"}
 MAX_OPTIONS = 40
+ANSWERED = "\n\nThe same person then answered these questions. Where the sentence is less clear, their answers decide:"       # the app's own words, see ask.request
 
 
 def wish(task):
@@ -42,14 +43,17 @@ GUIDE = """How to fill it in:
 def check_task(task):
     ids = set()
     for q in task["questions"]:
-        for name in [o["name"] for o in q["options"] if re.match(r"an? \w", o["name"], re.I)]:       # "a person" is called "person", in the rules too
+        # "a person" is called "person", in the rules too. A capital A can be a letter, as in "A team, B team", unless every name has an article
+        each = all(re.match(r"an? \w", o["name"].strip(), re.I) or o["name"].strip().lower() in CATCH_ALL for o in q["options"])
+        article = re.compile(r"^(?i:an?) (?=\w)" if each else r"^(?:a|[Aa]n) (?=\w)")
+        for name in [o["name"] for o in q["options"] if article.match(o["name"])]:
             task["rules"] = [re.sub(rf"(['\"]){re.escape(name)}\1", lambda m: m[1] + name.split(None, 1)[1] + m[1], r) for r in task.get("rules", [])]
         q["id"] = "_".join(q["id"].lower().split()) or "answer"
         if q["id"] in ids:
             raise ValueError(f"two questions are called {q['id']}")
         ids.add(q["id"])
         for o in q["options"]:
-            o["name"], o["meaning"] = re.sub(r"^an? (?=\w)", "", " ".join(o["name"].split()), flags=re.I), " ".join(o["meaning"].split())
+            o["name"], o["meaning"] = article.sub("", " ".join(o["name"].split())), " ".join(o["meaning"].split())
         if q["type"] == "yes_no":
             by_name = {o["name"].lower(): {**o, "name": o["name"].lower()} for o in q["options"]}
             if set(by_name) != {"yes", "no"}:
@@ -81,7 +85,7 @@ def in_sentence(name, sentence):
 
 def typed(sentence):
     """Only what the person typed themself: the sentence and their answers, without the questions they were asked."""
-    first, *answers = sentence.split("\n- ")
+    first, *answers = sentence.replace(ANSWERED, "").split("\n- ")
     return "\n".join([first] + [a.rpartition(" Answer: ")[2] for a in answers])
 
 
@@ -93,6 +97,12 @@ def put_back_options(q, first, sentence):
     now = {o["name"].lower(): o for o in q["options"]}
     if any(o["name"].lower() not in now for o in was[0]["options"]):
         q["options"] = [now.get(o["name"].lower(), dict(o)) for o in was[0]["options"]]
+
+
+# What follows a word that is the answer itself, as in "choose other if ...", "assign it to the 'other' category" and "use none of these." In
+# "put unclear messages in billing" the word only describes the input, and in "such as other people's parcels" nothing is sent anywhere. A name in quotes is always the answer.
+ITSELF = (r"['\"”’*`]*(?<=['\"”’*`])|\s*(?:$|[^\w\s'\"“‘*`-]|-\s|(?:if|when|whenever|where|for|unless|because|since|as|and (?:never|not)|but|not|only|rather|instead|even|over|by|in|on|to|is|with|without|until|"
+          r"of (?:the|these|them)|(?:category|option|label|answer|class|group|topic|choice|tag))\b)")
 
 
 def tidy(task, sentence, first=None):
@@ -114,7 +124,8 @@ def tidy(task, sentence, first=None):
                 q["options"] = named
     # rules that send inputs to an option that doesn't exist, or give one input several answers
     gone = CATCH_ALL - {o["name"].lower() for q in task["questions"] for o in q["options"]}
-    sends = re.compile(rf"\b(choose|pick|answer|use|as|select|assign|label|mark|classify|sort|put)\W+((it|them|this|that|the|to|as|in|into|under|input|message)\W+)*({'|'.join(map(re.escape, sorted(gone)))})\b"
+    names = "|".join(map(re.escape, sorted(gone)))
+    sends = re.compile(rf"\b(choose|pick|answer|use|(?<!such )as|select|assign|label|mark|classify|sort|put)\W+((it|them|this|that|the|to|as|in|into|under|input|message)\W+)*({names})\b(?:\W+(?:or|and)\W+(?:{names})\b)*(?={ITSELF})"
                        r"|\ball (that|which) (apply|match|fit)|\b(assign|choose|pick|select|give|use) (all|both|multiple|several|every)\b")
     task["rules"] = [r for r in task["rules"] if not sends.search(r.lower())]
     return check_task(task)

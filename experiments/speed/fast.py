@@ -4,7 +4,7 @@ import json, random, sys, time
 from pathlib import Path
 HERE = Path(__file__).parent; EX = HERE.parent; sys.path.insert(0, str(EX.parent / "local_decider"))
 import torch, engine_worker as w
-from attention import quick
+from attention import library, quick
 B = EX / "deberta/data"; P = B / "home/projects"
 def folder(d): return d / "practice.jsonl", d / "tune.jsonl", d / "exam.jsonl"
 SETS = {"commands": folder(B / "commands-epochs8_rate2e-05"), "spam": folder(B / "spam-epochs8_rate2e-05"), "bank": folder(B / "bank-epochs8_rate2e-05_most_options10"),
@@ -28,7 +28,7 @@ def right(m, rs):
 def run(name, given):
     a = BASE | given; rs, tune, exam = [w.read(p) for p in SETS[name]]; random.seed(a["seed"]); torch.manual_seed(a["seed"]); torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats()
     began = time.time(); m = w.Model(a["model"], "cuda"); loaded = time.time() - began
-    if a["quick"]: quick(m.net, torch, bool(a["half"]))
+    quick(m.net, torch, bool(a["half"])) if a["quick"] else library(m.net)
     before = right(m, exam) if a.get("before") else None
     m.net.train(); start = time.time()
     if a["nodrop"]:

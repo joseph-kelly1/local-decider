@@ -25,7 +25,7 @@ Until now every input got the same options. Some decisions bring their own, such
 
 ## Minecraft
 
-| | 12 hand-written situations, 3 option orders each | The app's own exam (300) |
+| | 12 hand-written situations, 3 option orders each* | The app's own exam (300) |
 |---|---|---|
 | Guessing | about 9 of 36 | 24% |
 | Untrained | 16 | 38% |
@@ -33,6 +33,8 @@ Until now every input got the same options. Some decisions bring their own, such
 | Gemma | 32 | wrote the answers |
 
 Gemma disagreed with itself on 23% of its own Minecraft situations, against 10% for stories. The 12 situations are a small, rough check.
+
+*Situation 9 has the same order twice, so it has 2 different ones.
 
 ## What we learned
 
@@ -46,7 +48,7 @@ Real questions labelled by Gemma did close much of the gap: 58.2% with 300 and 6
 
 ## Run it
 
-These scripts belong to an older version of the app and don't run with today's. Check out commit `efeb081` first (2026-12-25, before DeBERTa replaced Kev).
+These scripts belong to an older version of the app and don't run with today's. Check out commit `efeb081` first (2026-12-25, before DeBERTa replaced Kev). The `tune` step of `real.py` was added later, so then run `git checkout main -- experiments/m2` in the main folder of the repo.
 
 Download `valid.csv` and `train.csv` from Cosmos QA's `data` folder to `data/cosmos.csv` and `data/cosmos_train.csv`.
 
@@ -57,4 +59,4 @@ Download `valid.csv` and `train.csv` from Cosmos QA's `data` folder to `data/cos
 | `teacher_score.py` | scores Gemma on the 600 |
 | `ceiling.py` | trains on people's examples instead of Gemma's |
 | `hidden.py` | scores a model on the 600 with the stories hidden |
-| `real.py` | trains on real questions, or real stories, with Gemma's answers |
+| `real.py` | trains on real questions, or real stories, with Gemma's answers; `tune` makes the tuning set for [engines](../engines/README.md) and [deberta](../deberta/README.md) |
