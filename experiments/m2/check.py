@@ -1,6 +1,6 @@
 """Check a project whose options come with each input.
     . ../m1/env.sh; export LOCAL_DECIDER_HOME=$PWD/data/home; python3 check.py <project> <set> [gpu]
-Sets: cosmos (600 questions answered by people), minecraft12 (12 hand-written situations, three option orders each), and
+Sets: cosmos (600 questions answered by people), minecraft12 (12 hand-written situations, three option orders each, of which situation 9 has the same one twice), and
 always blind: the project's own exam with the input left out, which shows how far the options alone give the answer away."""
 import json, sys
 from pathlib import Path

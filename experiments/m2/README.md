@@ -25,7 +25,7 @@ Until now every input got the same options. Some decisions bring their own, such
 
 ## Minecraft
 
-| | 12 hand-written situations, 3 option orders each | The app's own exam (300) |
+| | 12 hand-written situations, 3 option orders each* | The app's own exam (300) |
 |---|---|---|
 | Guessing | about 9 of 36 | 24% |
 | Untrained | 16 | 38% |
@@ -33,6 +33,8 @@ Until now every input got the same options. Some decisions bring their own, such
 | Gemma | 32 | wrote the answers |
 
 Gemma disagreed with itself on 23% of its own Minecraft situations, against 10% for stories. The 12 situations are a small, rough check.
+
+*Situation 9 has the same order twice, so it has 2 different ones.
 
 ## What we learned
 
