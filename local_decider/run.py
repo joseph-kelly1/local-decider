@@ -150,8 +150,14 @@ class Run:
 
     def telling(self, what, share=1.0):
         """A function that notes how far the current step is, for the time left. `share`: how much of the rest of the step this part is."""
-        start = self.p.part
-        return lambda done, of: self.p.tell(start + (1 - start) * share * min(1, done / max(1, of)), what, min(done, of), of)
+        start = None
+
+        def tell(done, of):
+            nonlocal start
+            if start is None:       # only now, because a model that is loaded early gets this function some steps before it is used
+                start = self.p.part
+            self.p.tell(start + (1 - start) * share * min(1, done / max(1, of)), what, min(done, of), of)
+        return tell
 
     @property
     def task(self):

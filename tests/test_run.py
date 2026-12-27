@@ -7,6 +7,7 @@ import random
 import re
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -78,6 +79,42 @@ class RunTest(unittest.TestCase):
                 self.assertIn("- 60 examples; all written by the teacher. Each was used", (folder / "scorecard.md").read_text())
                 self.assertEqual(set(store.read_json(folder / "run.json")["done"]), {"plan", "real examples", "practice", "train", "choose", "exam", "card"})
         self.assertGreater(Plain.bad, 3)
+
+    def test_the_small_model_is_loaded_while_the_examples_are_made(self):
+        """It trains on the card where it was loaded. If the loading failed, it is trained the usual way."""
+        found = [{"id": "a/b", "licence": "mit", "score": 3}]
+        texts = [{"text": " ".join(random.Random(i).choices(WORDS, k=9)) + f" about-{('red', 'green', 'blue')[i % 3]}", "source": "a/b"} for i in range(180)]
+        for name, fails in (("early", False), ("failed", True)):
+            folder, seen, asked, parts = start("sort", "fast", name=name), [], [], []
+
+            class Engine(FakeEngine):
+                def gpus(self):
+                    return [(0, 16, 0, 16), (1, 12, 0, 16)]
+
+                def room_to_load(self, size):
+                    return 1, 12
+
+                def free_gpu(self, *a, cards=None, **k):
+                    asked.append([g[0] for g in (cards or self.gpus)()])
+                    return asked[-1][0], 12
+
+                def train(self, data, out, gpu, free, size, rounds, seed, logfile, log, on_step, held):
+                    seen.append(gpu)
+                    if fails and gpu == 1:
+                        raise SystemExit("out of memory")
+                    while not data.exists():
+                        time.sleep(.01)
+                    on_step(1, 10)
+                    parts.append(r.p.part)
+                    super().train(data, out, gpu, free, size, held=held)
+            with mock.patch.object(find, "sources", lambda *a: found), mock.patch.object(find, "pool", lambda *a: [dict(t) for t in texts]):
+                r = Run(folder, teacher=FakeTeacher(split=0), engine_module=Engine())
+                r.p.state["overrides"], make = {"practice": 60}, r.make
+                if fails:
+                    r.make = lambda name: (r.loading[1].thread.join(), make(name))[1]
+                self.assertEqual(r.go()["model"], "trained")
+            self.assertEqual((seen, asked), (([1, 0], [[0, 1]]) if fails else ([1], [[1]])))
+            self.assertLess(parts[0], .2)       # the steps before it say nothing about how far the training is
 
     def test_answers_reach_the_teacher_and_are_asked_once(self):
         folder, asked, prompts, stops = start("sort", name="asked"), [], [], []
