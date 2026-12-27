@@ -255,8 +255,8 @@ async function available() {
   for (const a of t.accounts.filter(a => a.signed_in)) {
     try { for (const m of (await ask("models?account=" + a.id)).models) found.push({ ...m, label: `${a.name}: ${m.name}`, group: a.name }); } catch (error) { if (error.said?.gone) throw error; }
   }
-  for (const m of t.there?.models || []) found.push({ ...m, there: true, label: nice(m.name), group: "On " + there });
-  for (const m of t.there?.models.length ? [] : t.here.models) found.push({ ...m, label: nice(m.name), group: "On this computer" });
+  for (const m of t.there?.models || []) found.push({ ...m, there: true, label: nice(m.name), group: "On " + there, suggested: m.id === t.suggestion_there.id });
+  for (const m of t.there?.models.length ? [] : t.here.models) found.push({ ...m, label: nice(m.name), group: "On this computer", suggested: m.id === t.suggestion.id });
   const free = found.filter(m => !isAccount(m.id)), paid = found.filter(m => isAccount(m.id));
   const usable = m => m && found.some(f => f.id === m);
   const cheap = (free.find(m => m.good) || paid.find(m => m.role === "helper") || free[0] || paid[0])?.id, strong = (paid.find(m => m.role === "lead") || free.filter(m => m.id !== cheap).sort((a, b) => b.good - a.good || b.gb - a.gb)[0])?.id;
@@ -286,7 +286,7 @@ async function choose() {
   if (!choice) return go("team");
   const mine = turn, a = await available(), c = choice;
   if (mine !== turn) return;
-  const list = (id, label, now, text) => `<label for="${id}">${label}</label><select id="${id}">${[...new Set(a.found.map(m => m.group))].map(g => `<optgroup label="${esc(g)}">${a.found.filter(m => m.group === g).map(m => `<option value="${esc(m.id)}"${m.id === now ? " selected" : ""}>${esc(m.label)}${m.about ? esc(": " + m.about) : m.id === "gemma4:26b-a4b" ? ": the one we tested most" : ""}</option>`).join("")}</optgroup>`).join("")}</select><p class="lead" style="margin:8px 0 0;font-size:14px">${text}</p>`;
+  const list = (id, label, now, text) => `<label for="${id}">${label}</label><select id="${id}">${[...new Set(a.found.map(m => m.group))].map(g => `<optgroup label="${esc(g)}">${a.found.filter(m => m.group === g).map(m => `<option value="${esc(m.id)}"${m.id === now ? " selected" : ""}>${esc(m.label)}${m.about ? esc(": " + m.about) : m.suggested ? ": the one we suggest" : ""}</option>`).join("")}</optgroup>`).join("")}</select><p class="lead" style="margin:8px 0 0;font-size:14px">${text}</p>`;
   draw("Teacher", 2, heading("Choose the models") + (c.two ? list("lead", "Leads", c.lead, "Asks you the questions, plans, and checks the work. Take the strongest you have.") + list("helper", "Helps", c.helper, "Writes and sorts hundreds of examples. Take a cheaper or a free one.")
     : list("one", "Does everything", c.one, "It asks you the questions, plans, and writes and sorts hundreds of examples.")) + buttons("Use these"), "team");
   on(".btn.main", () => {
