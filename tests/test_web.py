@@ -89,7 +89,7 @@ class App(unittest.TestCase):
         self.assertEqual((code, headers["Location"]), (303, "/"))
         self.assertIn("HttpOnly; SameSite=Strict", headers["Set-Cookie"])
         self.assertIn(b"app.js", self.raw("GET", "/", Cookie=cookie)[1])
-        for path in ("/../web.py", "/..%2fweb.py", "//etc/passwd", "/fonts.txt"):
+        for path in ("/../web.py", "/../pages/app.js", "/..%2fweb.py", "//etc/passwd", "/fonts.txt"):
             self.assertEqual(self.raw("GET", path, Cookie=cookie)[0], 404, path)
         # another website can't make the browser start something here
         for headers in ({"Origin": "https://evil.example"}, {"Content_Type": "text/plain"}):
