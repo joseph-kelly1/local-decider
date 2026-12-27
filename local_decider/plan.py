@@ -99,6 +99,12 @@ def put_back_options(q, first, sentence):
         q["options"] = [now.get(o["name"].lower(), dict(o)) for o in was[0]["options"]]
 
 
+# What follows a word that is the answer itself, as in "choose other if ...", "assign it to the 'other' category" and "use none of these." In
+# "put unclear messages in billing" the word only describes the input, and in "such as other people's parcels" nothing is sent anywhere.
+ITSELF = (r"['\"”’*`]*\s*(?:$|[^\w\s'\"“‘*`-]|-\s|(?:if|when|whenever|where|for|unless|because|since|as|and (?:never|not)|but|not|only|rather|instead|even|over|by|in|on|to|is|with|without|until|"
+          r"of (?:the|these|them)|(?:category|option|label|answer|class|group|topic|choice|tag))\b)")
+
+
 def tidy(task, sentence, first=None):
     """Structure the teacher tends to get wrong, settled by code: no catch-all on a list the sentence spells out or on a
     yes/no question, and a review may not turn a scale into unordered options or lose an option the sentence spells out."""
@@ -118,7 +124,8 @@ def tidy(task, sentence, first=None):
                 q["options"] = named
     # rules that send inputs to an option that doesn't exist, or give one input several answers
     gone = CATCH_ALL - {o["name"].lower() for q in task["questions"] for o in q["options"]}
-    sends = re.compile(rf"\b(choose|pick|answer|use|as|select|assign|label|mark|classify|sort|put)\W+((it|them|this|that|the|to|as|in|into|under|input|message)\W+)*({'|'.join(map(re.escape, sorted(gone)))})\b"
+    names = "|".join(map(re.escape, sorted(gone)))
+    sends = re.compile(rf"\b(choose|pick|answer|use|(?<!such )as|select|assign|label|mark|classify|sort|put)\W+((it|them|this|that|the|to|as|in|into|under|input|message)\W+)*({names})\b(?:\W+(?:or|and)\W+(?:{names})\b)*(?={ITSELF})"
                        r"|\ball (that|which) (apply|match|fit)|\b(assign|choose|pick|select|give|use) (all|both|multiple|several|every)\b")
     task["rules"] = [r for r in task["rules"] if not sends.search(r.lower())]
     return check_task(task)

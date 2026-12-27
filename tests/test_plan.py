@@ -22,6 +22,14 @@ class PlanTest(unittest.TestCase):
             self.assertEqual([o["name"] for o in got["questions"][0]["options"]], kept)
             self.assertEqual(got["rules"], [f"Use '{kept[0]}' when unsure."])
 
+    def test_only_rules_that_send_inputs_to_a_missing_answer_are_dropped(self):
+        gone = ["If no category fits, use 'other'.", "Choose other if nothing fits.", "Assign it to the other category.", "Put the message in other, even when it is long.", "Use other rather than billing for spam.",
+                "Label it as unclear.", "If unsure, choose none of these.", "Choose none of the above.", "Pick unclear or unknown."]
+        kept = ["Put unclear messages in billing.", "Classify unknown charges as billing.", "Choose delivery for topics such as other people's parcels.", "Put unclear or unknown charges in billing.", "Sort unknown-sender messages into delivery.",
+                "Use other clues, such as the sender, to decide.", "Choose billing for vague words such as 'other'.", "Never choose an answer other than billing or delivery.", "If it is unclear, choose billing."]
+        self.assertEqual(plan.tidy(task("billing", "delivery", rules=gone + kept), "billing or delivery")["rules"], kept)
+        self.assertEqual(plan.tidy(task("billing", "delivery", "other", rules=gone[:5]), "sort my mail")["rules"], gone[:5])
+
 
 if __name__ == "__main__":
     unittest.main()
