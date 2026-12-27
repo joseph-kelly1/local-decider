@@ -118,6 +118,7 @@ def rotation_learns_and_can_be_stopped(d):
         if stop:
             assert p.returncode, "it wasn't stopped"
             p = started(a); out = p.stdout.read(); assert "continuing at step 1" in out and p.wait() == 0, out
+        speeds = [json.load(open(f))["ms_each"] for f in files]; assert speeds[0] == speeds[1] > 0, speeds
         own = json.load(open(files[1]))["rows"]; m = w.Model(str(d / name), "cpu"); new = [m.scores(m.pairs(r)) for r in rows[:4]]
         assert sum(max(s["q"], key=s["q"].get) == r["questions"]["q"]["answer"] for s, r in zip(own, rows)) >= 14, own
         assert [x[0] > x[1] for x in new] == [False, True] * 2, new

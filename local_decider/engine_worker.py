@@ -151,7 +151,7 @@ def score_file(model, source, target):
     keep_scores(target, rows, seconds, sorted(single)[len(single) // 2])
 
 
-def keep_scores(target, rows, seconds, ms=0.0):
+def keep_scores(target, rows, seconds, ms):
     with open(target + ".part", "w", encoding="utf-8") as f:
         json.dump({"rows": rows, "ms_each": ms, "seconds": round(seconds, 1)}, f)
     os.replace(target + ".part", target)
@@ -539,8 +539,7 @@ def rotate(a):
     held = [(rows, lower([model.pairs(r) for r in rows]), before, after) for rows, before, after in asked]
     kept = lower(pairs)
     answer = lambda rows, kept: (lambda got: [by_question(r, [next(got) for _ in ks]) for r, ks in zip(rows, kept)])(iter(halves.scores(flat(kept))))
-    for rows, ks, before, _ in held:
-        keep_scores(before, answer(rows, ks), time.time() - start)
+    untrained = [answer(rows, ks) for rows, ks, _, _ in held]
     first, mean, own, begin, within, again, order = [p.detach().clone() for p in halves.params], None, [[None] * len(records) for _ in held], 0, None, False, random.Random(a["seed"]).sample(range(len(records)), len(records))
     if os.path.exists(saved):
         s = torch.load(saved, map_location=a["device"], weights_only=True)
@@ -591,8 +590,9 @@ def rotate(a):
         began = time.perf_counter()
         model.scores(some)
         ms.append(1000 * (time.perf_counter() - began))
-    for mine, (_, _, _, after) in zip(own, held):
-        keep_scores(after, mine, time.time() - start, sorted(ms)[len(ms) // 2])
+    for plain, mine, (_, _, before, after) in zip(untrained, own, held):      # training doesn't change how long an answer takes
+        for target, rows in ((before, plain), (after, mine)):
+            keep_scores(target, rows, time.time() - start, sorted(ms)[len(ms) // 2])
     peak, ram = torch.cuda.max_memory_reserved() / 2**30 if a["device"] == "cuda" else 0, most_memory()
     model.net.half().save_pretrained(a["out"])
     model.tok.save_pretrained(a["out"])
