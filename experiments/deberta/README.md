@@ -88,7 +88,16 @@ Installing takes 6.5 GB with an NVIDIA card and 0.9 GB without, plus 0.8 GB for 
 
 ## Run it
 
-Files needed: M1's and M2's data, and in `data/fresh`: the [complaint archive](https://www.consumerfinance.gov/data-research/consumer-complaints/) for July and August 2025 (public domain), [YouTube Spam Collection](https://archive.ics.uci.edu/dataset/380/youtube+spam+collection) (CC BY 4.0) and [Stanford Politeness Corpus](https://convokit.cornell.edu/documentation/stack_politeness.html) (CC BY 4.0).
+Files needed: M1's and M2's data, and these in `data/fresh`:
+
+| File | Where it comes from |
+|---|---|
+| `cfpb/2025.zip` | [complaint archive](https://www.consumerfinance.gov/data-research/consumer-complaints/), [July and August 2025](https://files.consumerfinance.gov/f/documents/CCDB_Export_12_July_2025_through_August_2025.zip) (public domain) |
+| `yt/yt.zip` | [YouTube Spam Collection](https://archive.ics.uci.edu/dataset/380/youtube+spam+collection) (CC BY 4.0) |
+| `polite/stack.zip` | [Stanford Politeness Corpus](https://convokit.cornell.edu/documentation/stack_politeness.html), the Stack Exchange half (CC BY 4.0) |
+| `trec/train_5500.label` | [TREC questions](https://cogcomp.seas.upenn.edu/Data/QA/QC/train_5500.label) (Li and Roth, 2002) |
+
+The scores of Kev also need the old app: `mkdir -p data/kev-app && git -C ../.. archive efeb081 local_decider | tar -x -C data/kev-app`.
 
 | File | What it does |
 |---|---|
