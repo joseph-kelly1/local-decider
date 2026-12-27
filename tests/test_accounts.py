@@ -177,6 +177,13 @@ class AccountsTest(unittest.TestCase):
         self.assertLess(len(started), 16)
         self.assertRaises(SystemExit, list, teacher.ahead(Teacher(), lambda n: sys.exit("no"), range(9)))
 
+    def test_which_ollama_is_on_this_computer(self):
+        with mock.patch.object(teacher, "_container_addresses", lambda: ["http://172.17.0.12:11434"]), mock.patch.object(teacher, "_call"):
+            for given, url, local in (("[::1]:11434", "http://[::1]:11434", True), ("[::]:9", "http://127.0.0.1:9", True), ("http://[2001:db8::5]", "http://[2001:db8::5]:11434", False), ("0.0.0.0", "http://127.0.0.1:11434", True),
+                                      ("localhost", "http://localhost:11434", True), ("https://box", "https://box:443", False), ("172.17.0.12", "http://172.17.0.12:11434", True), ("172.17.0.1", "http://172.17.0.1:11434", False)):
+                server = teacher.Server(given)
+                self.assertEqual((server.url, server.is_local), (url, local))
+
     def test_a_model_the_user_pinned_in_ollama_stays_pinned(self):
         """Ollama goes by the last request, so an ordinary one would end that."""
         for until, stays in (("2319-04-07T18:34:24Z", -1), ("2026-01-01T10:00:00Z", "10m"), (None, "10m")):

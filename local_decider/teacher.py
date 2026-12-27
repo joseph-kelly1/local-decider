@@ -71,7 +71,8 @@ def _normal(address):
     if "://" not in address:
         address = "http://" + address
     parts = urlparse(address)
-    host = "127.0.0.1" if parts.hostname in ("0.0.0.0", None) else parts.hostname
+    host = "127.0.0.1" if parts.hostname in ("0.0.0.0", "::", None) else parts.hostname      # who listens on "::" listens there too
+    host = f"[{host}]" if ":" in host else host      # an IPv6 address
     return f"{parts.scheme}://{host}:{parts.port or (443 if parts.scheme == 'https' else 11434)}"
 
 
@@ -103,7 +104,7 @@ class Server:
     def is_local(self):
         """Is it on this machine, and so possibly holding GPU memory that training needs?"""
         host = urlparse(self.url).hostname
-        if host == "localhost" or host in " ".join(_container_addresses()):
+        if host == "localhost" or f"http://{host}:11434" in _container_addresses():
             return True
         try:
             return ipaddress.ip_address(host).is_loopback
