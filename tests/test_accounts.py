@@ -72,6 +72,20 @@ class AccountsTest(unittest.TestCase):
         self.assertEqual(attempt.state["phase"], "stopped")
         self.assertIsNotNone(attempt.process.poll())
 
+    def test_stopping_before_the_program_has_started(self):
+        start = accounts._start
+        for key in accounts.PROVIDERS:
+            stopped = threading.Event()
+            with mock.patch.object(accounts, "_start", lambda *a, **k: stopped.wait(10) and start(*a, **k)):
+                attempt = self.sign_in(key)
+                attempt.stop()
+                stopped.set()
+                attempt.thread.join(10)
+            self.assertFalse(attempt.thread.is_alive(), key)
+            self.assertIsNotNone(attempt.process.poll())
+            self.assertEqual(attempt.state["phase"], "stopped")
+        self.assertEqual(list(self.dir.glob("*.in")), [])
+
     def test_a_sign_in_that_ends_during_the_question_says_why(self):
         attempt, said, asked = self.sign_in("google"), io.StringIO(), []
         self.until(attempt, "waiting")

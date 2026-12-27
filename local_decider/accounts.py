@@ -120,6 +120,13 @@ class SignIn:
         if self.state["phase"] != "stopped":
             self.state = {**self.state, "phase": phase, **more}
 
+    def began(self, process):
+        """The provider's program is there. The person may have stopped just before that."""
+        self.process = process
+        if self.state["phase"] == "stopped":
+            _stop(process)
+        return process
+
     def answer(self, code):
         """Hand the one-time code to the provider's program. It is not kept or logged."""
         code = code.strip()
@@ -259,7 +266,7 @@ class Claude(Provider):
             if not system.WINDOWS:
                 helper.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {shlex.quote(str(link))}.part && mv {shlex.quote(str(link))}.part {shlex.quote(str(link))}\n")
                 helper.chmod(0o700)
-            process = attempt.process = _start([self.path(), "auth", "login", "--claudeai"], {} if system.WINDOWS else {"BROWSER": str(helper)}, folder, subprocess.STDOUT)
+            process = attempt.began(_start([self.path(), "auth", "login", "--claudeai"], {} if system.WINDOWS else {"BROWSER": str(helper)}, folder, subprocess.STDOUT))
             printed, opened = _printed_link(attempt, process, self.hosts), None
             for _ in range(20 if attempt.here and not system.WINDOWS else 0):
                 opened = opened or next(_links(link.read_text() if link.exists() else "", self.hosts), None)
@@ -312,7 +319,7 @@ class ChatGPT(Provider):
 
     def sign_in(self, attempt):
         with _Codex(self.path()) as codex:
-            attempt.process = codex.process
+            attempt.began(codex.process)
             told = codex.ask("account/login/start", {"type": "chatgpt" if attempt.here else "chatgptDeviceCode"})
             link = next(_links(told.get("authUrl") or told.get("verificationUrl") or "", self.hosts), None)
             if not link:
@@ -357,7 +364,7 @@ class Google(Provider):
         return [{"id": n, "name": n, "about": "", "role": "lead" if n == lead else "helper" if n == helper else None} for n in dict.fromkeys(names)]
 
     def sign_in(self, attempt):
-        process = attempt.process = _start([self.path(), "login", "--no-browser"], stderr=subprocess.STDOUT)
+        process = attempt.began(_start([self.path(), "login", "--no-browser"], stderr=subprocess.STDOUT))
         attempt.show("waiting", url=_printed_link(attempt, process, self.hosts), wants_code=True)
         if attempt.wait(process):
             raise TeacherError("Google didn't accept the code. Please try again.")
