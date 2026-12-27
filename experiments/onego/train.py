@@ -5,7 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE.parent / "speed"))
 import torch, rotate
 from rotate import w
-rotate.HERE = HERE; jobs = json.load(open(sys.argv[1]))[int(sys.argv[2])::int(sys.argv[3])]; (HERE / "data/rotate.jsonl").touch(); first = w.Model; rotate.A |= {"start": ""}
+rotate.HERE = HERE; jobs = json.load(open(sys.argv[1]))[int(sys.argv[2])::int(sys.argv[3])] if __name__ == "__main__" else []; (HERE / "data/rotate.jsonl").touch(); first = w.Model; rotate.A |= {"start": ""}
 
 
 class Any(first):
@@ -38,7 +38,7 @@ def right(rows, flat):
 
 
 rotate.right = right
-for j in jobs:
+for j in jobs if __name__ == "__main__" else []:
     j = dict(j); name, start = j.pop("name"), j.pop("start", ""); rotate.SETS[name] = (j.pop("practice"), j["exam"], j.pop("exam")); w.Model = (lambda size, device, s=start: Any(str(HERE / "data/start" / s), device)) if start else first
     SAID.clear()
     try:

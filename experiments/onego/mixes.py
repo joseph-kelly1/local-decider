@@ -8,8 +8,29 @@ from local_decider.store import read_json, read_lines, write_jsonl
 N, B, NICHE = EX / "niche/data/try", EX / "niche/data/home/projects", ("minecraft", "chess", "cooking", "fitness", "whichgame", "whichsport")
 
 
+def asks():
+    """Question types: the 450 of a run of the app, and 3,000 questions taken at random from the library, labelled by Gemma with the same plan."""
+    P, f = EX / "speed/data/home" / "projects/a5-asks", HERE / "data/asks.lib.jsonl"; task = read_json(P / "task.json"); q = task["questions"][0]
+    if not f.exists():
+        import sqlite3
+        from concurrent.futures import ThreadPoolExecutor
+        from local_decider import teacher
+        T = teacher.Ollama("gemma4:26b-a4b-it-qat"); T.at_once, T.waited = 8, True; db = sqlite3.connect(next((EX / "niche/data/home/library").glob("*.db"))); most = db.execute("select max(rowid) from questions").fetchone()[0]; rng = random.Random(4)
+        texts = [r[0] for i in rng.sample(range(1, most + 1), 3000) if (r := db.execute("select q from questions where rowid = ?", (i,)).fetchone())]; groups = list(examples.label_groups(texts)); out = []
+        with ThreadPoolExecutor(8) as ex:
+            for g, a in zip(groups, ex.map(lambda g: examples.label(T, task, q, [texts[i] for i in g], 900 + g[0], print), groups)): out += [{"text": texts[i], "first": x} for i, x in zip(g, a)]
+        write_jsonl(f, out)
+    seen, out = [examples.tokens(r["text"]) for r in read_lines(EX / "deberta/data/fresh/human_asks.jsonl")], []
+    for source, rows in (("own", read_lines(P / "practice.rows.jsonl")), ("lib", read_lines(f))):
+        for r in rows:
+            w = examples.tokens(r["text"])
+            if w and not examples.is_copy(w, seen): seen.append(w); out.append((source if source == "lib" or "source" not in r else "found", r["text"], r.get("first") or r["answers"][q["id"]]))
+    return task, out
+
+
 def pool(name):
     """All the texts there are for this subject: [(source, text, the label they got)], near-copies left out, the exam's too."""
+    if name == "asks": return asks()
     task = read_json(B / f"{name}-base-1/task.json"); q = task["questions"][0]; names, seen, out = examples.names(q), [examples.tokens(r["text"]) for r in read_lines(EX / f"niche/data/{name}.jsonl")], []
     for source, rows in (("own", read_lines(B / f"{name}-base-1/practice.rows.jsonl")), ("goo", read_lines(N / f"{name}.goo.rows.jsonl")), ("two", read_lines(N / f"{name}.two.rows.jsonl")), ("vocab", read_lines(N / f"{name}.vocab.rows.jsonl"))):
         for r in rows:
