@@ -59,7 +59,7 @@ Before we had them, the same runs with the 26B teacher took 210 to 294 seconds. 
 
 ## What we looked for and didn't find: 95% on everything
 
-**Nothing we tried gets every task to 95%.** The best average on question types is about 91%, on comments about 90%, and on complaints about 67%.
+**Nothing we tried gets every task to 95%.** In the app, the best average on question types is about 91%, on comments about 90%, and on complaints about 67%. In the first trial of the idea (`sprint.py` and `rotate.py`), Opus 5.6 got further on two of them: 91.0, 93.5 and 94.7% on comments, and 74.3% on complaints with one set of examples.
 
 - **The small model isn't what limits it.** With 1,043 real questions labelled by people it reaches 95.9% ([rules](../rules/README.md)). The examples and labels are what is missing.
 - **The teacher makes the difference on question types.** Opus 5.6 gave 90.6 and 91.1%, the 26B Gemma 79% on average, the 4B one 74%.
@@ -80,6 +80,6 @@ Before we had them, the same runs with the 26B teacher took 210 to 294 seconds. 
 
 - `app.py` runs the app itself and scores the model on people's labels. `sprint.py` is the first trial of the whole idea, and `said.py` holds the three sentences.
 - `rotate.py`, `fast.py`, `attention.py`, `prof.py`: training. `learner.py` is the half of `sprint.py` that trains.
-- `label.py`, `free.py`, `read.py`, `scale.py`, `llama.py`, `plantime.py`, `opus.py`: how fast and how well teachers read, write and label.
+- `label.py`, `free.py`, `read.py`, `scale.py`, `llama.py`, `plantime.py`, `opus.py`: how fast and how well teachers read, write and label. `local_schema.py` holds the request that `free.py` and `llama.py` time.
 - `planner.py`, `swap.py`, `relabel.py`, `mistakes.py`: where the mistakes come from. `show.py`, `labels_show.py` print results.
 - `batch.sh` borrows the graphics cards for a file of commands and loads the pinned teacher again. `server.sh` starts a second Ollama.
