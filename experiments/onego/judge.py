@@ -30,7 +30,7 @@ Write one line for each of the {len(some)} texts and nothing else: its number, t
             got = [low[x] for p in rest.split("|") if (x := p.strip(" .*\"'").lower()) in low]
             if 1 <= int(n) <= len(some): out[some[int(n) - 1]] = {"best": got[0] if got else None, "fine": got}
         return name, out
-    jobs, RUNS, R = [], (sys.argv[2] if sys.argv[2:] else "base-1").split(","), EX / "niche/data/home/projects"
+    found, jobs, RUNS, R = {}, [], (sys.argv[2] if sys.argv[2:] else "base-1").split(","), EX / "niche/data/home/projects"
     def answers(name):       # one row for every text, with all the runs' answers
         out = {}
         for run in RUNS:
@@ -38,8 +38,8 @@ Write one line for each of the {len(some)} texts and nothing else: its number, t
         return list(out.values())
     for name in sys.argv[1].split(",") if sys.argv[1:] else NICHE:
         rows = answers(name); names = examples.names(read_json(R / f"{name}-{RUNS[0]}/task.json")["questions"][0])
-        some = [r["text"] for r in rows if len(set(r.values()) - {r["text"]}) > 1]; jobs += [(name, names, some[i:i + 25]) for i in range(0, len(some), 25)]
-    print(len(jobs), "requests", flush=True); found, t = {}, time.time()
+        old = read_json(HERE / f"data/judge.{name}.json", {}); some = [r["text"] for r in rows if len({v for k, v in r.items() if k != "text"}) > 1 and r["text"] not in old]; found[name] = old; jobs += [(name, names, some[i:i + 25]) for i in range(0, len(some), 25)]
+    print(len(jobs), "requests", flush=True); t = time.time()
     with ThreadPoolExecutor(8) as pool:
         for name, out in pool.map(ask, jobs): found.setdefault(name, {}).update(out)
     for name, out in found.items():
