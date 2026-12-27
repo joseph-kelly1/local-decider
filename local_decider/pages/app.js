@@ -67,13 +67,16 @@ function on(selector, work) {
 // asks again and again. A problem stays on the page until an answer comes
 async function every(seconds, work) {
   const mine = turn;
-  let shown = "";
+  let shown = "", older = "";
   while (mine === turn) {
     try {
       if (await work(() => mine === turn) === false) return;
-      if (shown && $(".bad")?.textContent === shown) $(".bad").hidden = true;
+      if (shown && $(".bad")?.textContent === shown) { $(".bad").textContent = older; $(".bad").hidden = !older; }
       shown = "";
-    } catch (error) { if (mine === turn && !error.said?.gone) { fail(error); shown = error.message; } }
+    } catch (error) { if (mine === turn && !error.said?.gone) {
+      if (!shown) older = $(".bad:not([hidden])")?.textContent || "";
+      fail(error); shown = error.message;
+    } }
     await new Promise(r => setTimeout(r, 1000 * seconds));
   }
 }
@@ -373,7 +376,12 @@ function training(p) {
       draw("Training", 5, heading(p.problem ? "It stopped" : p.waiting ? "Next in line" : going ? "Making your model" : "Paused", p.problem ? "" : p.waiting ? "Your other model is being trained. This one begins by itself afterwards." : going ? "You can close this page. It carries on, also after a restart: just open the app again." : "Everything so far is saved.") +
         (p.problem ? `<p class="lead">${esc(p.problem)}</p>` : "") + `<div class="left"></div><div class="meter"><i></i></div><div id="steps"></div>` +
         `<p class="bad" role="alert" hidden></p><div class="go">${going ? '<button class="btn">Pause</button>' : `<button class="btn main">${p.problem ? "Try again" : "Continue"}</button>`}</div>`, "models");
-      on(".go .btn", async b => { b.textContent = going ? "Saving…" : "Starting…"; await ask(`project/${p.id}/${going ? "pause" : "go-on"}`, {}); show(); });
+      on(".go .btn", async b => {
+        const was = b.textContent;
+        b.textContent = going ? "Saving…" : "Starting…";
+        try { await ask(`project/${p.id}/${going ? "pause" : "go-on"}`, {}); } catch (error) { b.textContent = was; throw error; }
+        show();
+      });
     }
     $(".left").innerHTML = left;
     $(".meter i").style.width = pct(share);

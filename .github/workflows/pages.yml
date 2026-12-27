@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches-ignore: ["try-*"]
-    paths: [local_decider/pages/**, local_decider/web.py, local_decider/machine.py, local_decider/accounts.py, local_decider/jobs.py, local_decider/run.py, local_decider/timing.py, tests/pages_check.py, tests/demo.py, tests/fakes.py, .github/workflows/pages.yml]
+    paths: [local_decider/pages/**, local_decider/web.py, local_decider/machine.py, local_decider/accounts.py, local_decider/jobs.py, local_decider/run.py, local_decider/timing.py, tests/pages_check.py, tests/demo.py, tests/fakes.py, tests/fake_program.py, .github/workflows/pages.yml]
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
