@@ -1,7 +1,7 @@
 """Checks on the real engine, without a graphics card. Not part of the ordinary tests: it needs the engine and the small model.
     local-decider setup; <engine's python> tests/engine_check.py [name of one check]
 Without a name it runs them all, several at once."""
-import functools, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+import functools, json, os, random, re, shutil, signal, subprocess, sys, tempfile, time
 from pathlib import Path
 HERE = Path(__file__).parent; sys.path.insert(0, str(HERE.parent)); os.environ["CUDA_VISIBLE_DEVICES"] = ""
 from local_decider import engine_worker as w      # noqa: E402
@@ -117,7 +117,8 @@ def rotation_learns_and_can_be_stopped(d):
         p.wait()
         if stop:
             assert p.returncode, "it wasn't stopped"
-            p = started(a); out = p.stdout.read(); assert "continuing at step 1" in out and p.wait() == 0, out
+            p = started(a); out = p.stdout.read(); at = re.search(r"continuing at step (\d+)", out)      # the round itself begins at 12
+            assert at and int(at[1]) >= 14 and p.wait() == 0, out
         else:       # the app was gone before it could take the model: nothing is done again
             p = started(a); out = p.stdout.read(); assert "step" not in out and p.wait() == 0, out
         speeds = [json.load(open(f))["ms_each"] for f in files]; assert speeds[0] == speeds[1] > 0, speeds
@@ -128,7 +129,21 @@ def rotation_learns_and_can_be_stopped(d):
     assert all(abs(x - y) < .02 for a, b in zip(*got) for x, y in zip(a, b)), got
 
 
-CHECKS = [stopped_training_ends_the_same, two_questions_are_both_learned, rotation_learns_and_can_be_stopped, parts_learn_the_same_as_the_whole, long_text_is_an_error_and_no_text_comes_out]      # slowest first
+@in_a_folder
+def rotation_asks_only_models_that_did_not_see_the_example(d):
+    """The last round's examples get the other answer. Their scores must stay the same, because the model that gives them never saw those answers."""
+    last, got = set(random.Random(A["seed"]).sample(range(len(ROWS)), len(ROWS))[1::2]), []
+    for name in ("first", "second"):
+        rows = [{**r, "questions": {"q": {**r["questions"]["q"], "answer": "delivery" if name == "second" and i in last else "billing"}}} for i, r in enumerate(ROWS)]
+        (d / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+        p = started(json.dumps({**A, "batch": 6, "folds": 2, "cut": 96, "rate": 1e-4, "data": str(d / f"{name}.jsonl"), "out": str(d / "model"), "held": [[str(d / f"{name}.jsonl"), str(d / "before.json"), str(d / f"{name}.json")]]}))
+        assert p.wait() == 0; got.append(json.load(open(d / f"{name}.json"))["rows"]); shutil.rmtree(d / "model")
+    moved = [max(abs(x["q"][o] - y["q"][o]) for o in x["q"]) for x, y in zip(*got)]
+    print("last round", max(moved[i] for i in last), "others", min(m for i, m in enumerate(moved) if i not in last))
+    assert max(moved[i] for i in last) < .02 < min(m for i, m in enumerate(moved) if i not in last), moved
+
+
+CHECKS = [stopped_training_ends_the_same, two_questions_are_both_learned, rotation_learns_and_can_be_stopped, rotation_asks_only_models_that_did_not_see_the_example, parts_learn_the_same_as_the_whole, long_text_is_an_error_and_no_text_comes_out]      # slowest first
 
 
 def all_of_them():
