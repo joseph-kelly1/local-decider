@@ -362,7 +362,7 @@ function training(p) {
   const paint = p => {
     const spent = p.steps.reduce((t, s) => t + (s.state === "later" ? 0 : s.seconds || 0), 0), share = spent / Math.max(1, spent + p.left), going = p.running && !p.problem;
     const now = p.waiting ? "Waiting for your other model to finish" : p.steps.find(s => s.state === "now");
-    const left = p.waiting ? "" : `<span>About</span><strong>${duration(p.left)}</strong><span>left${going ? "" : ", when it continues"}</span>`;
+    const left = p.waiting ? "" : `${p.left < 50 ? "" : "<span>About</span>"}<strong>${duration(p.left)}</strong><span>left${going ? "" : ", when it continues"}</span>`;
     const line = s => {
       const pill = PILLS[s.kind];
       return `<li class="${s.state === "later" ? "" : s.state}${s.state === "now" && !going ? " still" : ""}"><span class="m">${s.state === "done" ? "✓" : ""}</span><span>${esc(s.words)}${s.state === "now" ? `<small>${s.of && s.what !== "practised" ? `${s.done} of ${s.of} ${s.what}` : s.of ? pct(s.done / s.of) : ""}</small>` : ""}</span>${pill[1] && s.state !== "later" ? `<span class="pill ${pill[0]}">${pill[1]}</span>` : "<span></span>"}<span class="t">${s.state === "later" ? s.seconds >= 20 ? "about " + duration(s.seconds).replace("less than ", "") : "" : clock(s.seconds || 0)}</span></li>`;
