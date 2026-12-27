@@ -83,3 +83,11 @@ The trained model (1,177 examples) ran on 4 cores of a 2014 server CPU (Xeon E5-
 `nohead.py` confirms the loaded model has no text output layer and can't generate text.
 
 **Run it:** `./fetch.sh`, then `python3 prep.py`, `python3 teacher.py write 1360`, `python3 teacher.py label`, `python3 teacher.py exam` and `./train.sh`. It expects an Ollama container named `ollama` and two GPUs.
+
+`fast.sh` and `compare.sh` use a second environment with the speed-up package, `venv-fast`. M1's `env.sh` uses it too. This makes it, after `./fetch.sh`:
+
+```bash
+(cd kev && UV_PROJECT_ENVIRONMENT="$PWD/../venv-fast" uv sync --extra serve)
+uv pip install --python venv-fast/bin/python flash-linear-attention==0.5.2 triton==3.7.1 ziglang
+printf '#!/bin/sh\nexec "$(dirname "$0")/python" -m ziglang cc "$@"\n' > venv-fast/bin/gcc && chmod +x venv-fast/bin/gcc
+```

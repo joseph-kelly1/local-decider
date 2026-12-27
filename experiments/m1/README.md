@@ -66,7 +66,7 @@ cd .. && python3 humans.py
 python3 table.py my-spam
 ```
 
-`env.sh` uses the engine installed for M0; set `LOCAL_DECIDER_ENGINE` to use another. The data: [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) (CC BY 4.0), [MASSIVE](https://github.com/alexa/massive) (CC BY 4.0), [Pavlick formality scores](https://huggingface.co/datasets/osyvokon/pavlick-formality-scores) (CC BY 3.0) and [CLINC150](https://github.com/clinc/oos-eval) (CC BY 3.0).
+`env.sh` uses the engine installed for M0 (`venv-fast`, see [M0](../m0/README.md)). The app's own engine works too: set `LOCAL_DECIDER_ENGINE` to its Python before you load `env.sh`. `python3 -m local_decider setup` installs it, in this version as `~/.local/share/local-decider/engine/kev/.venv/bin/python`. The data: [SMS Spam Collection](https://archive.ics.uci.edu/dataset/228/sms+spam+collection) (CC BY 4.0), [MASSIVE](https://github.com/alexa/massive) (CC BY 4.0), [Pavlick formality scores](https://huggingface.co/datasets/osyvokon/pavlick-formality-scores) (CC BY 3.0) and [CLINC150](https://github.com/clinc/oos-eval) (CC BY 3.0).
 
 | File | What it does |
 |---|---|

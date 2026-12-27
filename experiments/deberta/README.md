@@ -94,6 +94,7 @@ Files needed: M1's and M2's data, and in `data/fresh`: the [complaint archive](h
 |---|---|
 | `compare.py`, `jobs.sh`, `show.py` | the old tests: one run, a queue of runs, the results |
 | `humans.py`, `fresh.py`, `ceiling.py` | the new tests: make the sets, score an engine, score Gemma |
+| `kev_stories.py` | Kev's numbers for the stories |
 | `complaints.py` | practice on real complaints with the topics people chose |
 | `memory.py`, `cpu.py` | the least graphics memory; speed without a graphics card |
 | `borrow.sh` | runs a command with Ollama's models unloaded, then puts them back |

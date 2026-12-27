@@ -3,8 +3,9 @@
   labels1200  the same, 1,200 of them, one vote
   stories300  people's stories only; Gemma writes the question and options, then answers blind (three votes)
   neutral300  the same, but Gemma isn't told to write a right answer, and the set is chosen so that length and copied words don't give it away
-    . ../m1/env.sh; export LOCAL_DECIDER_HOME=$PWD/data/home; python3 real.py teach | python3 real.py neutral | python3 real.py train <set> <gpu>"""
-import json, random, re, sys, time
+    . ../m1/env.sh; export LOCAL_DECIDER_HOME=$PWD/data/home; python3 real.py teach | python3 real.py neutral | python3 real.py train <set> <gpu>
+    python3 real.py tune      400 more questions with people's answers -> ceiling/dev.jsonl, on which ../engines and ../deberta tune"""
+import csv, json, random, re, sys, time
 from pathlib import Path
 from local_decider import engine, examples, report
 from local_decider.plan import TEXT, listing, obj
@@ -91,6 +92,13 @@ if sys.argv[1] == "teach":
     made = made[:300]
     votes = examples.label_all(t, task, [r["text"] for r in made], C / "votesw.jsonl", 13, lambda m: None, options=[r["options"] for r in made])
     print("writer's own answer kept", sum(v["pick"].count(r["intended"]) >= 2 for v, r in zip(votes, made)) / len(made)); save("stories300", made, votes)
+elif sys.argv[1] == "tune":       # no story from the exam or from the practice sets
+    known = {r["context"].strip() for r in csv.DictReader(open(D / "cosmos.csv", encoding="utf-8"))}; rows = [r for r in csv.DictReader(open(D / "cosmos_train.csv", encoding="utf-8")) if r["context"].strip() not in known]
+    random.Random(1).shuffle(rows); known, out = {r["state"].rsplit("\n\nQuestion: ", 1)[0] for r in people}, []
+    for r in rows[1300:]:
+        o = [" ".join(r[f"answer{i}"].split()) for i in range(4)]
+        if len({x.lower() for x in o}) == 4 and r["context"].strip() not in known and len(out) < 400: out.append(examples.record(task, f"{r['context'].strip()}\n\nQuestion: {r['question'].strip()}", {"pick": o[int(r["label"])]}, options=o))
+    write_jsonl(C / "dev.jsonl", out)
 elif sys.argv[1] == "neutral":
     t, clean, raw, made = Ollama("gemma4:26b-a4b"), lambda s: " ".join(s.split()), C / "neutral.jsonl", []
     stories = list(dict.fromkeys(r["state"].rsplit("\n\nQuestion: ", 1)[0] for r in people))
