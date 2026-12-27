@@ -47,7 +47,7 @@ def search(lists, most):
     """What the searches find, the best of each first: [text]. lists: [[search]], one list for every answer."""
     out, rows = {}, []
     try:
-        db = sqlite3.connect(f"{place().as_uri()}?mode=ro", uri=True)
+        db = sqlite3.connect(f"{place().resolve().as_uri()}?mode=ro", uri=True)
         try:
             for turn in range(max(map(len, lists), default=0)):
                 for some in lists:

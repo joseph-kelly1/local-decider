@@ -37,6 +37,10 @@ class LibraryTest(unittest.TestCase):
         self.assertEqual(len(got), 3)
         self.assertIn("is a rook endgame drawn?", got[:2])      # the best of every search comes first
         self.assertEqual(library.search([["rook endgames"]], 0), [])
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.home.name)
+        with mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": "."}):
+            self.assertEqual(library.search([["rook endgames"]], 5), ["is a rook endgame drawn?"])
 
     def test_a_run_can_do_without_it(self):
         self.assertEqual(library.search([["rook"]], 5), [])
