@@ -15,8 +15,9 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from .examples import label
 from .plan import TEXT, listing, obj
+from . import library
+from .examples import label, numbered
 from .teacher import ahead, ask_checked, tried
 
 HUB, ROWS = "https://huggingface.co/api/datasets", "https://datasets-server.huggingface.co"
@@ -27,6 +28,7 @@ TERMS, LOOK_AT, USE = 14, 24, 5       # searches, datasets shown to the teacher,
 PART = 80                             # names judged in one request
 FIT = .4                              # share of a dataset's rows that must really be something to decide on
 NONE = "none of these"
+SEARCHES = 42                         # searches in the library, shared out over the answers
 SHORTEST, LONGEST = 8, 3000           # characters in one text
 AT_ONCE, PATIENCE = 4, 20             # pages of a dataset fetched together; seconds after which a slow dataset has to do with what it gave
 PUBLIC = set("sms youtube twitter reddit facebook instagram tiktok amazon google github gmail whatsapp telegram discord slack wikipedia yelp netflix spotify steam minecraft linkedin airbnb uber imdb faq ai it hr us uk english".split())
@@ -222,6 +224,8 @@ About: {dataset['about'][:200]}
 
 def fetch(dataset, want, seed):
     """Up to `want` texts from places spread over the dataset, cleaned: [{"text", "options"?}]"""
+    if "texts" in dataset:      # from the library, best first
+        return [{"text": t} for t in dataset["texts"][:want] if len(t) >= SHORTEST]
     where = {"dataset": dataset["id"], "config": dataset["config"], "split": dataset["split"]}
     first = get(ROWS + "/rows", **where, offset=0, length=100)
     if not first:
@@ -372,6 +376,46 @@ def sources(teacher, task, typed, seed, log, blocked=lambda dataset, texts: Fals
     good, shown = [good[i] for i in order], [shown[i] for i in order]
     best = [good[i] for i in alike(teacher, task, good, shown, seed + 900, log)]
     return best[:USE] if picking else cover(best, good, [o["name"] for o in task["questions"][0]["options"]])
+
+
+def subject_searches(teacher, task, seed, log):
+    """For every answer, a few searches with the subject's own words, which would find real questions with that answer: [[search]]"""
+    q = task["questions"][0]
+    each = max(3, min(8, SEARCHES // len(q["options"])))
+
+    def think(option):
+        prompt = f"""Task: "{task['sentence']}"
+One input is: {task['input_is']}. The possible answers:
+{chr(10).join(f"- {o['name']}: {o['meaning']}" for o in q['options'][:40])}
+
+We look for real texts whose answer is "{option['name']}" in a huge collection about every subject. It is searched by words. Give {each + 4} different searches of 2 to 4 words. Use the vocabulary that such texts really have, which only somebody who knows the subject well would think of: names of things, places, moves, tools, problems. Cover the whole range, the most common first. Put the name of the subject in each search whose words could also mean something else.
+
+Write one search per line, with its number and nothing else."""
+        own = seed + sum(map(ord, option["name"]))
+        if hasattr(teacher, "plain"):
+            said = list(numbered(tried(teacher, prompt, 20 * each + 80, own, .6)).values())
+        else:
+            said = ask_checked(teacher, prompt, obj(searches=listing({**TEXT, "maxLength": 60}, each, each + 4)), lambda a: a["searches"], own, .6, log, tries=2, otherwise=[])
+        return [s for s in dict.fromkeys(" ".join(re.findall(r"[\w'-]+", s)[:5]) for s in said) if len(s) > 3][:each]
+    return [found for _, found in ahead(teacher, think, q["options"][:SEARCHES // 3])]
+
+
+def from_library(teacher, task, words, seed, log):
+    """Questions on the subject from the collection on this computer, as one more source: [] or [source]. words: see examples.vocabulary"""
+    if task["questions"][0]["type"] not in ("choice", "yes_no"):
+        return []
+    prompt = f"""One input of a classifier is: {task['input_is']}, written by {task['written_by']}.
+The classifier was asked for with: "{task['sentence']}"
+
+Is such an input usually a question, or a request for help or advice, that somebody asks about a subject?"""
+    if not ask_checked(teacher, prompt, obj(question={"type": "boolean"}), lambda a: a["question"], seed, .1, log, tries=2, otherwise=False):
+        return []
+    searches = subject_searches(teacher, task, seed + 20, log)
+    if not library.get(log):
+        return []
+    texts = list(dict.fromkeys(library.search(searches, 15) + library.search(list(words.values()), 6)))
+    log(f"  {library.ID}: {len(texts)} questions that may be on the subject")
+    return [{"id": library.ID, "licence": library.LICENCE, "score": 2, "texts": texts}] if len(texts) >= 20 else []
 
 
 def cover(best, good, names):

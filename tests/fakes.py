@@ -33,7 +33,7 @@ def only_these(folder):
 
 
 class FakeTeacher:
-    model, is_local = "fake", False
+    model, is_local, asks = "fake", False, False
 
     def __init__(self, question="choice", die_after=None, split=.1):
         self.question, self.die_after, self.split, self.calls, self.mixes_up = question, die_after, split, 0, {}
@@ -48,6 +48,8 @@ class FakeTeacher:
         rng = random.Random(hashlib.sha256(f"{prompt}|{seed}".encode()).hexdigest())
         if "ask" in schema["properties"]:
             return {"answers_are": "named", "ask": [{"about": "toss-up", "question": "Pointless?", "why": "w", "answers": ["a", "b"]}] + [{"about": "close call", "question": f"Question {i}?", "why": "it matters", "answers": [f"guess {i}", f"second {i}"]} for i in range(3)]}
+        if schema["properties"].keys() == {"question"}:       # whether the inputs are questions; only then the run would look in the library
+            return {"question": self.asks}
         if all("useful" in v.get("enum", ()) for v in schema["properties"].values()):
             return {k: "useful" for k in schema["properties"]}
         if "answers" in schema["properties"]:

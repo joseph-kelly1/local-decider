@@ -7,7 +7,7 @@ HERE = Path(__file__).parent; sys.path.insert(0, str(HERE.parents[1] / "local_de
 import torch, engine_worker as w
 from fast import SETS
 SETS |= {d.name: (d / "practice.jsonl", d / "exam.jsonl", d / "exam.jsonl") for d in (HERE / "data/sprint").glob("*") if (d / "exam.jsonl").exists()}       # what sprint.py made, trained again
-A = {"keep": 12, "folds": 3, "epochs": 3, "batch": 32, "rate": 5e-5, "most_options": 4, "seed": 1, "room": 6144, "score": 16384, "cut": 0, "rows": 0}
+A = {"keep": 12, "folds": 3, "epochs": 3, "batch": 32, "rate": 5e-5, "most_options": 4, "seed": 1, "room": 6144, "score": 16384, "cut": 0, "rows": 0, "last": 1}      # last=0: leave out the final model on everything, which the app doesn't make
 
 
 class Halves:
@@ -97,11 +97,15 @@ def run(name, given):
         away = order[f::a["folds"]]; stay = [i for i in order if i not in set(away)]; again(); fit(h, [rows[i] for i in stay], [kept[i] for i in stay], a, a["seed"])
         with torch.no_grad(): [x.add_(p, alpha=1 / a["folds"]) for x, p in zip(mean, h.params)]
         for i, ok in zip(away, right([rows[i] for i in away], h.scores([p for i in away for p in kept[i]], a["score"]))): own[i] = ok
-    torch.cuda.synchronize(); rot = time.time() - t; t = time.time(); again(); fit(h, rows, kept, a, a["seed"]); torch.cuda.synchronize(); final = time.time() - t; del kept, flat
+    torch.cuda.synchronize(); rot = time.time() - t; t = time.time(); again(); a["last"] and fit(h, rows, kept, a, a["seed"]); torch.cuda.synchronize(); final = time.time() - t; del kept, flat
     ex = [m.pairs(r) for r in exam]; low = h.lower([p for ps in ex for p in ps], a["score"]); got = right(exam, h.scores(low, a["score"]))
     with torch.no_grad(): [p.copy_(x) for p, x in zip(h.params, mean)]
-    both = right(exam, h.scores(low, a["score"])); del low
-    out = {"set": name, **given, "exam": round(100 * sum(got) / len(got), 1), "average": round(100 * sum(both) / len(both), 1), "own": round(100 * sum(own.values()) / max(1, len(own)), 1), "before_own": round(100 * before, 1), "n": len(rows), "load_s": round(load, 1), "lower_s": round(lower, 1), "rotate_s": round(rot, 1), "final_s": round(final, 1), "gb": round(torch.cuda.max_memory_reserved() / 2**30, 1)}
+    both = right(exam, h.scores(low, a["score"])); blend = {}
+    for much in (0, .25, .5, .75, 1.25):      # the weights this far from the untrained ones to the trained ones
+        with torch.no_grad(): [p.copy_(f + much * (x - f)) for p, f, x in zip(h.params, first, mean)]
+        blend[much] = round(100 * sum(right(exam, h.scores(low, a["score"]))) / len(exam), 1)
+    del low
+    out = {"set": name, **given, "exam": round(100 * sum(got) / len(got), 1), "average": round(100 * sum(both) / len(both), 1), "own": round(100 * sum(own.values()) / max(1, len(own)), 1), "before_own": round(100 * before, 1), "blend": blend, "n": len(rows), "load_s": round(load, 1), "lower_s": round(lower, 1), "rotate_s": round(rot, 1), "final_s": round(final, 1), "gb": round(torch.cuda.max_memory_reserved() / 2**30, 1)}
     with open(HERE / "data/rotate.jsonl", "a") as f: f.write(json.dumps(out) + "\n")
     print(json.dumps(out), flush=True)
 

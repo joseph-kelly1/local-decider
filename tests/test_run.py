@@ -204,7 +204,7 @@ class RunTest(unittest.TestCase):
             r.p.state["overrides"] = SMALL
             card = r.go()
             self.assertEqual((card["lead"], card["lead_labels"]), ("strong", lead_labels))
-            wrong = [x for s in examples.SETS for x in store.read_lines(folder / f"{s}.rows.jsonl") if f"about-{x['answers']['main_one']}" not in x["text"]]
+            wrong = [x for s in examples.SETS for x in store.read_lines(folder / f"{s}.rows.jsonl") if "intended" in x and f"about-{x['answers']['main_one']}" not in x["text"]]
             self.assertLess(len(wrong), 5)
             self.assertGreater(helper.calls, lead.calls if name == "careful" else 0)
             self.assertIn("strong", (folder / "scorecard.md").read_text())

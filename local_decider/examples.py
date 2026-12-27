@@ -14,6 +14,8 @@ WRITE_BATCH = 10
 LABEL_BATCH = 20
 LABEL_CHARS = 9000      # text per labelling request, to stay well inside the teacher's context
 VOTES = 3
+VOCABULARY, SHOWN = 60, 12     # words of the subject for each answer: all for looking up examples, the first ones for the small model to read
+MOST_WITH_WORDS = 12          # with more answers than this, their words would make the input too long
 # How each set is made. The exam is messier and trickier on purpose: easy exams flatter the model.
 MIX = {"pile": {"tricky": .4, "messy": .4}, "practice": {"tricky": .35, "messy": .35}, "tuning": {"tricky": .45, "messy": .5}, "exam": {"tricky": .45, "messy": .5}}
 SETS = ("exam", "tuning", "practice")
@@ -31,6 +33,29 @@ def asked(question, options):
 
 
 # --- situations: what each example is about -------------------------------------------------------------------------
+
+def vocabulary(teacher, task, question, path, seed, log):
+    """The words that give each answer away to somebody who knows the subject: {option: [word]}. The small model knows few of them by itself."""
+    def think(option):
+        prompt = f"""Task: "{task['sentence']}"
+One input is: {task['input_is']}. The possible answers: {', '.join(names(question))}.
+List {VOCABULARY} different words, names or short phrases that people write in such inputs and that point to the answer "{option['name']}" and to none of the other answers. The specific vocabulary of this subject, which only somebody who knows it well would list: names of things, people, places, moves, tools, abbreviations, slang. The most common ones first.
+Write one per line, with its number and nothing else."""
+        own = seed + sum(map(ord, option["name"]))
+        if hasattr(teacher, "plain"):
+            said = list(numbered(tried(teacher, prompt, 12 * VOCABULARY, own, .6)).values())
+        else:
+            said = ask_checked(teacher, prompt, obj(words=listing({**TEXT, "maxLength": 60}, 10, VOCABULARY)), lambda a: a["words"], own, .6, log, tries=2, otherwise=[])
+        return [w for w in dict.fromkeys(" ".join(re.sub(r"\s*\(.*?\)|[*`\"]", "", w).split()) for w in said) if 1 < len(w) <= 60]
+    if question["type"] not in ("choice", "yes_no") or len(question["options"]) > MOST_WITH_WORDS:
+        return {}
+    found = {r["option"]: r["words"] for r in read_lines(path) if r["question"] == question["id"]}
+    for o, words in ahead(teacher, think, [o for o in question["options"] if o["name"] not in found]):
+        found[o["name"]] = words
+        append_line(path, {"question": question["id"], "option": o["name"], "words": words})
+    found = {n: found[n] for n in names(question)}
+    return found if all(len(w) >= 5 for w in found.values()) else {}       # all or none, or having them would give an answer away
+
 
 def write_situations(teacher, task, path, per_option, seed, log, only=None):
     """For every option of the first question, a list of different situations. Each set gets its own, so the exam
@@ -176,6 +201,44 @@ Write one input for each line below. Match its answer, situation, form and lengt
     # Without a limit the teacher sometimes repeats itself until its context is full. A batch that keeps failing is skipped.
     fields = {k: {**TEXT, "maxLength": 200 + 15 * s["words"]} for k, s in zip(keys, batch_specs)}
     return ask_checked(teacher, prompt + f"Return a JSON object with one text for each key: {', '.join(keys)}", {"type": "object", "properties": fields, "required": keys}, check, seed, 1.0, log, tries=3, otherwise=[""] * len(keys))
+
+
+def between(task, name, batch, seed, only=None):
+    """What to write about where two answers meet: a word of one and a word of another, without saying which it should be. Real inputs
+    are often like that, while a teacher with an answer in mind makes it too plain. Empty if the task has no words."""
+    rng, question, v = random.Random(f"{seed}/{name}/between/{batch}"), task["questions"][0], task.get("variety")
+    words = (task.get("words") or {}).get(question["id"])
+    if not words:
+        return []
+    out = []
+    for i in range(WRITE_BATCH):
+        one = rng.choice(only or names(question))
+        two = rng.choice([n for n in names(question) if n != one])
+        low, high = rng.choice([(v["short_words"], v["usual_words"]), (v["usual_words"], v["usual_words"]), (v["usual_words"], v["long_words"])])
+        things = [rng.choice(words[one]), rng.choice(words[two])]
+        rng.shuffle(things)
+        out.append({"things": things, "kind": "between", "form": rng.choice(v["forms"]), "messy": None, "words": min(round(low * (high / max(1, low)) ** rng.random()), PILE_WORDS if name == PILE else 10**6)})
+    return out
+
+
+def write_between(teacher, task, batch_specs, seed, log):
+    lines = [f"{i}. {s['things'][0]} + {s['things'][1]} | form: {s['form']} | about {s['words']} words" for i, s in enumerate(batch_specs, 1)]
+    prompt = f"""Write realistic inputs of this kind: {task['input_is']}, written by {task['written_by']}.
+Task they are for: "{wish(task)}"
+
+Each line below names two things from this subject. Write one input for each line, about a real situation or problem somebody could have in which both play a part, directly or indirectly. Use the two words only if a real writer would; you may replace one that makes no sense there. One of the two is usually what the writer really wants to know or say, the other only comes up. Each must read like the real thing, written by someone who doesn't know that inputs get sorted.
+
+{chr(10).join(lines)}
+
+"""
+    if hasattr(teacher, "plain"):
+        got = numbered(tried(teacher, prompt + f"Answer with {len(lines)} lines. Each has the number and then only the input itself, all on one line:\n1. ...\n2. ...", sum(30 + 2 * s["words"] for s in batch_specs), seed, 1.0))
+        texts = [got.get(i, "") for i in range(1, len(lines) + 1)]
+    else:
+        keys = [str(i) for i in range(1, len(lines) + 1)]
+        texts = ask_checked(teacher, prompt + "Return a JSON object with one text for each number.", obj(**{k: {**TEXT, "maxLength": 200 + 15 * s["words"]} for k, s in zip(keys, batch_specs)}),
+                            lambda a: [a[k].strip() for k in keys], seed, 1.0, log, tries=2, otherwise=[""] * len(keys))
+    return [t if 1 < len(t) and len(t.split()) <= 60 + 2.5 * s["words"] else "" for s, t in zip(batch_specs, texts)]
 
 
 # --- labelling ------------------------------------------------------------------------------------------------------
@@ -332,11 +395,17 @@ def shortfall(rows, question, want, least=.85):
     return {n: round(fair - counts[n]) for n in names(question) if counts[n] < least * fair}
 
 
+def described(option, words):
+    """What the small model reads about an option: its meaning, with typical words of the subject behind it."""
+    return f"{option['meaning'].rstrip('.')}. Typical words: {', '.join(words[:SHOWN])}." if words and option.get("meaning") else option.get("meaning")
+
+
 def record(task, text, answers=None, shares=None, options=None):
     """One example in the engine's format (see engine_worker.py). Shares of votes become soft targets when the teacher was split."""
     questions = {}
     for q in (asked(q, options) for q in task["questions"]):
-        entry = {"ask": q["instructions"], "options": {o["name"]: o.get("meaning") for o in q["options"]}, "answer": (answers or {}).get(q["id"])}
+        words = ((task.get("words") or {}).get(q["id"]) or {}) if options is None else {}
+        entry = {"ask": q["instructions"], "options": {o["name"]: described(o, words.get(o["name"])) for o in q["options"]}, "answer": (answers or {}).get(q["id"])}
         share = (shares or {}).get(q["id"])
         if share and len(share) > 1:
             entry["target"] = share

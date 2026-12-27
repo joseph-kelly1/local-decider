@@ -2,7 +2,7 @@
 import random
 import time
 
-from . import ask, engine, examples, find, pick, plan, remote, report, timing
+from . import ask, engine, examples, find, library, pick, plan, remote, report, timing
 from .store import Project, home, read_json, read_lines, slug, write_json, write_jsonl
 from .teacher import MOST_AT_ONCE, Aside, Server, TeacherError, ahead, connect
 
@@ -16,6 +16,7 @@ GOOD_ENOUGH = .95      # an untrained model that already matches the teacher thi
 TOO_UNCLEAR = .15      # rewrite the rules when the teacher splits on more than this share of the tuning set
 REWRITES = 2
 TOP_UPS = 2            # extra rounds for answers that came out short
+HALF = .5              # the most that the library's search questions make up: they are real, but not written to the reader of these inputs
 RARE = .04             # stop looking for an answer once fewer of the texts than this have it
 CHECKED, AGREE = 40, .9        # the lead model labels this many of the helper's examples again; below this agreement it labels everything itself
 LOOK_FAST = 1.5       # the same for the fast way
@@ -214,21 +215,26 @@ class Run:
         sentence, seed, changing = self.p.state["sentence"], self.seed("plan") + 1, self.changing()
         answers = self.p.state.get("answers", [])
         wanted = ask.request(sentence, answers)
-        started = {}
+        started, words = {}, None
 
         def begun(first):       # the search and the ideas for examples need no more than the draft, unless the review changes the answers
             first.update(sentence=sentence, request=wanted, answers=answers)
-            started.update(names=[examples.names(q) for q in first["questions"]], ideas=Aside(self.think_of_ideas, first))
+            started.update(names=[examples.names(q) for q in first["questions"]], ideas=Aside(self.think_of_ideas, first), words=Aside(self.vocabulary, first))
             if not self.p.state.get("no_search") and not self.p.path("sources.json").exists():
-                started["search"] = Aside(self.search, first)
+                started["search"] = Aside(self.search, first, started["words"].result)
         task = pick.make_plan(self.lead, wanted, seed, self.p.log) if changing else plan.make_plan(self.lead, wanted, seed, self.p.log, begun if self.fast and getattr(self.lead, "at_once", 1) > 1 else None)
         task.update(sentence=sentence, request=wanted, answers=answers)
         if started:
             started["ideas"].result()
+            words = started["words"].result()
             if started["names"] == [examples.names(q) for q in task["questions"]]:
                 self.early = started.get("search")
             else:
+                words = None
                 self.p.path("situations.jsonl").unlink(missing_ok=True)
+                self.p.path("words.jsonl").unlink(missing_ok=True)
+        if not changing:
+            task["words"] = self.vocabulary(task) if words is None else words
         write_json(self.p.path("task.json"), task)
         if changing:
             self.p.log(f"  {task['questions'][0]['instructions']}  [options come with each input]")
@@ -236,8 +242,21 @@ class Run:
         for q in task["questions"]:
             self.p.log(f"  {q['instructions']}  [{' / '.join(examples.names(q))}]")
 
-    def search(self, task):
-        return find.sources(self.lead, task, wanted_words(self.p.state), self.seed("plan") + 700, self.p.log, BLOCKED[0], self.teacher, 12 if self.fast else None)
+    def vocabulary(self, task):
+        return {q["id"]: examples.vocabulary(self.lead, task, q, self.p.path("words.jsonl"), self.seed("plan") + 800, self.p.log) for q in task["questions"]}
+
+    def search(self, task, words=None):
+        """Datasets of the right kind of text online, and questions on the subject in the collection on this computer. words(): the task's, once they are there."""
+        seed = self.seed("plan") + 700
+        near = Aside(lambda: find.from_library(self.lead, task, (words() if words else task.get("words") or {}).get(task["questions"][0]["id"]) or {}, seed + 60, self.p.log))
+        try:
+            far = find.sources(self.lead, task, wanted_words(self.p.state), seed, self.p.log, BLOCKED[0], self.teacher, 12 if self.fast else None)
+        except find.Offline as error:
+            if not library.place().exists():
+                raise
+            self.p.log(f"  can't reach the public datasets ({error})")
+            far = []
+        return far + near.result()
 
     def think_of_ideas(self, task):
         self.p.path("situations.jsonl").unlink(missing_ok=True)      # from a plan that was stopped halfway
@@ -287,7 +306,7 @@ class Run:
         used = {}
         for _, r in kept:
             used[r["source"]] = used.get(r["source"], 0) + 1
-        write_json(p.path("sources.json"), [{**d, "used": used.get(d["id"], 0)} for d in chosen])
+        write_json(p.path("sources.json"), [{**{k: v for k, v in d.items() if k != "texts"}, "used": used.get(d["id"], 0)} for d in chosen])
         p.log(f"  kept {len(kept)} real examples from {len(used)} datasets")
         return {"found": len(kept), "looked_at": len(texts)}
 
@@ -295,8 +314,9 @@ class Run:
         """One quick answer per text, until every answer has its share. Texts come from the datasets that have most of what is still
         missing. Everything looked at is saved; a resumed run makes the same choices again and so needs no second look."""
         names, path = examples.names(self.task["questions"][0]), self.p.path("real.first.jsonl")
-        fair, seen, kept, counts, looked, rounds = need / len(names), [], [], {}, {}, 0
-        waiting, given = {}, {d["id"]: d.get("answers") or dict.fromkeys(names, 1 / len(names)) for d in read_json(self.p.path("sources.json"))}
+        chosen = read_json(self.p.path("sources.json"))
+        fair, seen, kept, counts, looked, rounds = need / len(names) * (HALF if all(d["id"] == library.ID for d in chosen) else 1), [], [], {}, {}, 0
+        waiting, given = {}, {d["id"]: d.get("answers") or dict.fromkeys(names, 1 / len(names)) for d in chosen}
         for i, r in enumerate(texts):
             waiting.setdefault(r["source"], []).append(i)
         said = {tuple(x["texts"]): x["answers"] for x in read_lines(path)}
@@ -337,20 +357,19 @@ class Run:
 
     def no_giveaway(self, kept, counts, fair):
         """If only some answers had real examples, "sounds real" would give those answers away. In our tests that made models worse
-        (experiments/found). So real examples are used only if at most a quarter of the answers lack them, which with two or three
-        answers means none; then leave room for written examples of every answer."""
+        (experiments/found). So no answer gets many more of them than the ones that have few; a quarter of the answers, which with
+        two or three means none, may have fewer still."""
         names = examples.names(self.task["questions"][0])
-        covered = [n for n in names if counts.get(n, 0) >= .4 * fair]
-        if len(covered) == len(names):
-            return kept
-        if len(names) - len(covered) > len(names) // 4:
-            self.p.log(f"  enough real examples turned up for only {len(covered)} of {len(names)} answers; that would mislead the model, so the teacher writes them all")
-            return []
-        out, used = [], {}
+        few = sorted(counts.get(n, 0) for n in names)[len(names) // 4]
+        most, used, out = 3 * few, {}, []
+        if few >= .4 * fair:
+            most = fair * (1.1 if min(counts.get(n, 0) for n in names) >= .4 * fair else .7)
         for r in kept:
             used[r["first"]] = used.get(r["first"], 0) + 1
-            if used[r["first"]] <= .7 * fair:
+            if used[r["first"]] <= most:
                 out.append(r)
+        if len(out) < .8 * len(kept):
+            self.p.log(f"  some answers have few real examples, so {len(kept) - len(out)} of the others are left out; the teacher writes the rest" if out else "  some answers have hardly any real examples, which would mislead the model, so the teacher writes them all")
         return out
 
     def real(self, name):
@@ -371,7 +390,7 @@ class Run:
             return self.make_pick(name, want, seen)
         real = self.real(name)
         seen += [examples.tokens(r["text"]) for r in real]
-        hiding = Aside(find.hide_names, self.teacher, real, self.seed("plan") + 1600, self.p.log) if self.fast and real else None
+        hiding = Aside(find.hide_names, self.teacher, [r for r in real if r["source"] != library.ID], self.seed("plan") + 1600, self.p.log) if self.fast and real else None
         short = examples.shortfall(real, question, want) if real else None      # real examples first; only gaps are written
         if self.fast and short:     # some more than needed, because another round for the last few takes longer than writing them now
             short = {n: round(1.25 * k) + 2 for n, k in short.items()}
@@ -395,8 +414,9 @@ class Run:
     def about_set(self, rows):
         written = [r for r in rows if "intended" in r]
         unclear, overruled = sum(not all(r["clear"].values()) for r in rows) / len(rows), sum(r["answers"] != r["intended"] for r in written) / max(1, len(written))
-        self.p.log(f"  {len(rows)} examples, {len(rows) - len(written)} of them real; the teacher split on {unclear:.0%}" + (f"; labels overruled the writer on {overruled:.0%}" if written else ""))
-        return {"examples": len(rows), "real": len(rows) - len(written), "unclear": round(unclear, 3), "overruled": round(overruled, 3)}
+        real = sum("source" in r for r in rows)
+        self.p.log(f"  {len(rows)} examples, {real} of them real; the teacher split on {unclear:.0%}" + (f"; labels overruled the writer on {overruled:.0%}" if written else ""))
+        return {"examples": len(rows), "real": real, "unclear": round(unclear, 3), "overruled": round(overruled, 3)}
 
     def make_pick(self, name, want, seen):
         """One set whose options change with each input. Written in pairs, so an even number of examples is made and then cut."""
@@ -439,6 +459,7 @@ class Run:
         p, task, seed = self.p, self.task, self.seed(name) + 1000 * part
         self.situations(only)
         situations = examples.read_situations(p.path("situations.jsonl"), task["questions"][0])
+        asked = any(r["source"] == library.ID for r in read_lines(p.path("real.jsonl")))      # real questions are mostly plain, so then all the written ones are about where two answers meet, otherwise half of them
         raw, votes = p.path(f"{name}.written{part}.jsonl"), p.path(f"{name}.votes{part}.jsonl")
         like = self.samples() if self.fast else [r["text"] for r in read_lines(p.path("real.jsonl")) if r["set"] == name]        # never the exam's texts for practice
         written = [(b["specs"][i], t) for b in read_lines(raw) for i, t in enumerate(b["texts"])]
@@ -446,8 +467,12 @@ class Run:
         ready = {t: {k: [v[i]] for k, v in b["answers"].items()} for b in read_lines(raw) for i, t in enumerate(b["texts"])} if self.fast else None
 
         def write(batch):
-            specs = examples.specs(task, situations, examples.PILE if self.fast else name, batch, seed, only, like)
-            texts = examples.write_batch(self.teacher, task, specs, seed + batch, p.log)
+            kind = examples.PILE if self.fast else name
+            specs = examples.between(task, kind, batch, seed, only) if not part and (batch % 2 or asked) else []
+            texts = examples.write_between(self.teacher, task, specs, seed + batch, p.log) if specs else []
+            if not specs:
+                specs = examples.specs(task, situations, kind, batch, seed, only, like)
+                texts = examples.write_batch(self.teacher, task, specs, seed + batch, p.log)
             if not self.fast:
                 return specs, texts, {}
             some, judge = [i for i, t in enumerate(texts) if t], self.lead if p.state.get("lead_labels") else self.teacher       # one answer each, so there is no need to wait for the other texts
@@ -469,12 +494,12 @@ class Run:
         if len(kept) < want:
             p.log(f"  the teacher ran out of new ideas: {len(kept)} of {want}")
         labels = self.label([r["text"] for r in kept], votes, seed + 500) if ready is None else [ready[r["text"]] for r in kept]
-        return [{"text": r["text"], **self.settled(task, v), "intended": r["spec"]["answers"], "kind": r["spec"]["kind"], "messy": bool(r["spec"]["messy"])} for r, v in zip(kept, labels)]
+        return [{"text": r["text"], **self.settled(task, v), **({"intended": r["spec"]["answers"]} if "answers" in r["spec"] else {}), "kind": r["spec"]["kind"], "messy": bool(r["spec"]["messy"])} for r, v in zip(kept, labels)]
 
     def samples(self):
         """Real texts to copy the style of: those that fit the task but weren't needed as examples."""
         pool, used = read_lines(self.p.path("pool.jsonl")), {r["text"] for r in read_lines(self.p.path("real.jsonl"))}
-        said = [(pool[i]["text"], a) for x in read_lines(self.p.path("real.first.jsonl")) for i, a in zip(x["texts"], x["answers"])]
+        said = [(pool[i]["text"], a) for x in read_lines(self.p.path("real.first.jsonl")) for i, a in zip(x["texts"], x["answers"]) if pool[i]["source"] != library.ID]
         left = [t for t, a in said if a != find.NONE and t not in used]
         return left if used and len(left) >= 20 else []
 
