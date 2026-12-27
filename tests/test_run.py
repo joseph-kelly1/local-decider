@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from local_decider import ask, cli, examples, find, pick, plan, report, store, teacher
+from local_decider import ask, cli, examples, find, pick, plan, report, store, teacher, use
 from local_decider.run import MODES, Run, start
 from tests.fakes import WORDS, FakeEngine, FakeTeacher
 
@@ -318,6 +318,13 @@ class RunTest(unittest.TestCase):
             got = next(iter(json.loads(said.getvalue())["answers"].values()))
             self.assertEqual(got["answer"], answer)
             self.assertGreater(got["confidence"], .5)
+            folder = store.home() / "projects" / kind
+            card = store.read_json(folder / "scorecard.json")
+            for cutoff, review in ((got["confidence"] - .001, False), (got["confidence"] + .001, True), (None, True)):
+                card["cutoffs"] = dict.fromkeys(card["cutoffs"], cutoff)
+                store.write_json(folder / "scorecard.json", card)
+                with mock.patch.object(use.engine, "Decider", Decider), mock.patch.object(use.engine, "gpus", lambda: []), mock.patch.object(use.engine, "setup", lambda *a: None):
+                    self.assertEqual(next(iter(use.Model(kind).decide("I want a blue one", extra[1:] or None).values()))["needs_review"], review)
 
     def test_good_untrained_model_is_not_trained(self):
         folder = start("sort", name="good")
@@ -453,6 +460,14 @@ class PartsTest(unittest.TestCase):
         self.assertAlmostEqual(report.fit_cutoff(lines), .5, delta=.03)
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": True}] * 10))      # too few to be sure
         self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": False}] * 40))
+        self.assertIsNone(report.fit_cutoff([{"sure": .9, "right": i > 0} for i in range(60)]))       # 98% right, but that could be luck
+        self.assertEqual(report.fit_cutoff([{"sure": .9, "right": i > 0} for i in range(200)]), .9)
+
+    def test_a_good_tuning_set_never_makes_the_model_surer(self):
+        rows = [{"text": "x", "answers": {"q": "yes"}, "clear": {"q": True}}] * 9
+        fit = lambda *scores: report.fit_temperature(self.task("yes_no", "yes", "no"), rows, [{"q": {"yes": s, "no": 0.0}} for s in scores])
+        self.assertEqual(fit(*[1.0] * 9), 1)
+        self.assertGreater(fit(*[1.0] * 5, *[-9.0] * 4), 1)
 
     def test_unusable_pairs_are_dropped(self):
         good = {"input_1": "a cat", "right_for_1": "x", "input_2": "a dog", "right_for_2": "y", "wrong_for_both": ["z"]}
