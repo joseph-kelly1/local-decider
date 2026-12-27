@@ -6,6 +6,7 @@ from .teacher import Aside, ask_checked
 
 TEXT = {"type": "string"}
 MAX_OPTIONS = 40
+ANSWERED = "\n\nThe same person then answered these questions. Where the sentence is less clear, their answers decide:"       # the app's own words, see ask.request
 
 
 def wish(task):
@@ -81,7 +82,7 @@ def in_sentence(name, sentence):
 
 def typed(sentence):
     """Only what the person typed themself: the sentence and their answers, without the questions they were asked."""
-    first, *answers = sentence.split("\n- ")
+    first, *answers = sentence.replace(ANSWERED, "").split("\n- ")
     return "\n".join([first] + [a.rpartition(" Answer: ")[2] for a in answers])
 
 
