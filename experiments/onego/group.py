@@ -5,6 +5,7 @@ import json, random, sys, time
 import train
 from train import rotate, w, HERE
 import torch
+# <practice variant> "pool": see there
 variant, rounds, me, of, names = sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), sys.argv[5].split(",")[int(sys.argv[3])::int(sys.argv[4])]
 a = rotate.A | {"cut": 96, "last": 0}
 
@@ -39,7 +40,23 @@ def go(name):
             away = set(order[f::3]); stay = [i for i in order if i not in away]; put(first); rotate.fit(h, [rs[i] for i in stay], Lazy(kept[i] for i in stay), a | more, seed)
             with torch.no_grad(): [x.add_(p, alpha=1 / 3) for x, p in zip(mean, h.params)]
         return mean
-    kept, ke, kp = low(rows, a["cut"]), low(exam), low(pool, a["cut"]); torch.cuda.empty_cache(); whole = [torch.zeros_like(p, device="cpu") for p in h.params]; votes = [0] * len(exam); teach = [0] * len(pool)
+    kept, ke, kp = low(rows, a["cut"]), low(exam), low(pool, a["cut"]); torch.cuda.empty_cache()
+    if variant == "pool":      # every member practises on other texts: "parts", each on its own quarter; "halves", each on another half
+        order = random.Random(7).sample(range(len(pool)), len(pool)); some = lambda k, s: random.Random(s).sample(order, len(order) // 2)
+        for way, lists in (("parts", [order[k::4] for k in range(4)]), ("halves", [some(k, 100 + k) for k in range(rounds)])):
+            whole, votes, teach = [torch.zeros_like(p, device="cpu") for p in h.params], [0] * len(exam), [0] * len(pool); seen = [0] * len(pool)
+            for k, which in enumerate(lists):
+                put(first); rotate.fit(h, [pool[i] for i in which], Lazy(kp[i] for i in which), a, k + 1); e = shares(exam, ke); votes = [v + x for v, x in zip(votes, e)]; mine = set(which)
+                if k == 0: note(f"{way}-one", e)
+                for i, x in enumerate(shares(pool, kp)):       # only members that didn't practise on a text say what it is
+                    if i not in mine: teach[i] = teach[i] + x; seen[i] += 1
+                with torch.no_grad(): [x.add_(p.cpu(), alpha=1 / len(lists)) for x, p in zip(whole, h.params)]
+            put(whole); note(f"{way}-weights", shares(exam, ke)); note(f"{way}-voting", votes); new = []
+            for r, v, n in zip(pool, teach, seen):
+                k, q = next(iter(r["questions"].items())); g = {o: (.5 * float(v[i]) / n if n else 0) + (.5 if n else 1) * (o == q["answer"]) for i, o in enumerate(q["options"])}; new.append({**r, "questions": {k: {**q, "target": g}}})
+            put(rotation(new, kp, 1, most_options=0)); note(f"{way}-taught", shares(exam, ke))
+        return
+    whole = [torch.zeros_like(p, device="cpu") for p in h.params]; votes = [0] * len(exam); teach = [0] * len(pool)
     for s in range(1, rounds + 1):
         mean = rotation(rows, kept, s); put(mean); e = shares(exam, ke); votes = [v + x for v, x in zip(votes, e)]; teach = [v + x for v, x in zip(teach, shares(pool, kp))]
         with torch.no_grad(): [x.add_(p.cpu()) for x, p in zip(whole, mean)]
