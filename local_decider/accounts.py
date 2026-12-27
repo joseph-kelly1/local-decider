@@ -73,10 +73,10 @@ def _run(args, feed="", timeout=30, cwd=None):
 
 
 def _links(text, hosts):
-    """Web addresses in a program's output that really belong to the provider."""
-    for found in re.findall(r"https://\S+", TERMINAL.sub("", text)):
+    """Web addresses in a program's output that really belong to the provider: nothing but a port may stand between its name and the page."""
+    for found in re.findall(r"https://[!-~]+", TERMINAL.sub("", text)):      # plain characters only, so that a link leads where it seems to
         found = found.rstrip(".,;:!?)>]\"'")
-        host = re.match(r"https://([\w.-]+)(?=[/?:]|$)", found)
+        host = re.match(r"https://([\w.-]+)(?::\d+)?(?=[/?]|$)", found)
         if host and any(host[1] == h or host[1].endswith("." + h) for h in hosts):
             yield found
 

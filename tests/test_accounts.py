@@ -255,6 +255,11 @@ class AccountsTest(unittest.TestCase):
     def test_only_the_providers_own_pages_are_shown(self):
         text = "https://evil.example/claude.ai https://claude.ai.evil.example/x https://notclaude.ai/x \x1b[1mhttps://claude.ai/yes\x1b[0m."
         self.assertEqual(list(accounts._links(text, accounts.Claude.hosts)), ["https://claude.ai/yes"])
+        for elsewhere in ("claude.ai:443@evil.example/x", "claude.ai:@evil.example", "claude.ai@evil.example/x", "claude.ai:443.evil.example/x", "claude.ai\\@evil.example/x", "claude.ai:443\\@evil.example/x", "claude.ai%2f@evil.example/x", "evil.example#.claude.ai/x"):
+            self.assertEqual(list(accounts._links("https://" + elsewhere, accounts.Claude.hosts)), [], elsewhere)
+        self.assertEqual(list(accounts._links("https://claude.ai/x\u202eexample", accounts.Claude.hosts)), ["https://claude.ai/x"])      # turns the rest of the line around on the screen
+        for good in ("https://claude.ai:443/x?a=b@c", "https://claude.ai", "https://claude.ai?x=1", "https://platform.claude.com/oauth/code?redirect_uri=http%3A%2F%2Flocalhost%3A1%2Fcallback&scope=user:profile+a#b"):
+            self.assertEqual(list(accounts._links(f"Open {good}\n", accounts.Claude.hosts)), [good])
 
     def test_kinds_of_trouble(self):
         for said, kind in (("You've hit your limit · resets 3pm", accounts.LimitReached), ("Error 429 Too Many Requests", accounts.LimitReached), ("Not logged in · Please run /login", accounts.SignedOut), ("the word limit of 20", accounts.TeacherError)):
