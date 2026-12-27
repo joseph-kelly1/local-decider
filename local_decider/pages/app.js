@@ -110,8 +110,7 @@ async function other() {
     `<form><label for="name">Its name or address</label><input class="text" id="name" name="host" placeholder="sam@gaming-pc" autocapitalize="off" autocomplete="off" spellcheck="false" value="${esc(settings.remote)}">
      <label for="password">Your password there</label><input class="text" id="password" type="password" autocomplete="off" placeholder="Leave empty if you log in without one">
      <p class="note">Your password is used once and never saved. This app then adds its own login key on that computer, so it can reconnect by itself. The finished model is copied here and the project's files there are removed.</p>` + buttons("Check this computer") + "</form>", "where");
-  $("form").onsubmit = event => { event.preventDefault(); $(".btn.main").click(); };
-  $(".btn.main").type = "button";
+  $("form").onsubmit = event => event.preventDefault();       // Enter also clicks the button, and that does the work
   on(".btn.main", async b => {
     const host = $("#name").value.trim(), password = $("#password").value;
     if (!host) { $("#name").focus(); throw new Problem({ problem: "Type its name or address." }); }
