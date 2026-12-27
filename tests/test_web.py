@@ -137,6 +137,20 @@ class App(unittest.TestCase):
         self.assertEqual(code, 303)
         self.assertIn(self.key, headers["Set-Cookie"])
         self.assertEqual(self.raw("GET", "/", Cookie=f"local-decider-{self.port}={web.browser_key(self.key)}")[0], 403)
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        with mock.patch.dict(os.environ, {"LOCAL_DECIDER_HOME": str(self.home)}):
+            app = web.server(port=port)
+        threading.Thread(target=app.serve_forever, daemon=True).start()
+        self.addCleanup(app.server_close)
+        self.addCleanup(app.shutdown)
+        for mine, host, source, wanted in ((True, "127.0.0.1", "", 303), (False, "127.0.0.1", "", 403), (True, "evil.example", "", 403), *([(True, "127.0.0.1", "127.0.0.2", 403)] if sys.platform == "linux" else [])):
+            with self.subTest(mine=mine, host=host, source=source), mock.patch.object(web, "same_person", lambda *_: mine):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=60, source_address=source and (source, 0) or None)
+                c.request("GET", "/?key=" + web.browser_key(self.key), headers={"Host": f"{host}:{port}"})
+                self.assertEqual(c.getresponse().status, wanted)
+                c.close()
         if os.path.exists("/proc/net/tcp") and os.getuid():
             with socket.create_connection(("127.0.0.1", self.port)) as c, mock.patch.dict(os.environ):
                 os.environ.pop("WSL_DISTRO_NAME", None)

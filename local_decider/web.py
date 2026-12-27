@@ -467,6 +467,10 @@ class Handler(BaseHTTPRequestHandler):
         given = re.search(rf"(?:^|; ){self.cookie}=([\w-]+)", self.headers.get("Cookie", ""))
         return bool(given) and hmac.compare_digest(given[1], self.key)
 
+    def from_here(self):
+        """Did the person who started the app open this page, on this computer and at the app's own address? Another name for it means that a strange page led the browser here."""
+        return self.client_address[0] == self.connection.getsockname()[0] == self.headers.get("Host", "").split(":")[0] and same_person(self.server.server_address[1], self.client_address[1])
+
     def do_GET(self):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -474,7 +478,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, {"app": "local-decider", "proof": proof(self.key, q.get("ask", ""), self.server.server_address[1])})
         if url.path == "/" and "key" in q:
             given = q["key"].encode()
-            if not hmac.compare_digest(given, self.key.encode()) and not (hmac.compare_digest(given, browser_key(self.key).encode()) and same_person(self.server.server_address[1], self.client_address[1])):
+            if not hmac.compare_digest(given, self.key.encode()) and not (hmac.compare_digest(given, browser_key(self.key).encode()) and self.from_here()):
                 return self.closed()
             return self.send(303, b"", Location="/", Set_Cookie=f"{self.cookie}={self.key}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000")
         if not self.known():
@@ -599,7 +603,7 @@ def serve(address="127.0.0.1", port=0, browser=True):
         return
     s = server(address, port)
     port = s.server_address[1]
-    link = f"http://{'127.0.0.1' if address in ('0.0.0.0', '127.0.0.1') else address}:{port}/?key={the_key()}"
+    link = f"http://{'127.0.0.1' if address == '0.0.0.0' else s.server_address[0]}:{port}/?key={the_key()}"
     jobs.carry_on()
     print(f"Local Decider is open in your browser:\n\n  {link}\n\nKeep that link to yourself: whoever has it can use the app.", flush=True)
     if address not in ("127.0.0.1", "localhost"):
