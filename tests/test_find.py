@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest import mock
 
-from local_decider import find
+from local_decider import examples, find
 
 TASK = {"input_is": "a message to a shop", "written_by": "customers", "option_is": "a reply", "questions": [{"id": "q", "type": "choice", "instructions": "Which team?", "options": [{"name": "billing", "meaning": "m"}, {"name": "delivery", "meaning": "m"}]}]}
 
@@ -57,6 +57,11 @@ class FindTest(unittest.TestCase):
             rows = find.hide_names(teacher, [{"text": "I am Mary Whitlock and the bill is wrong", "options": ["Mary Whitlock is right", "She is not"]}, {"text": "Hi"}], 1, print)
             self.assertNotIn("Whitlock", json.dumps(rows))
             self.assertIn("and the bill is wrong", rows[0]["text"])
+
+    def test_numbered_lines(self):
+        for said, meant in (("1. first\n2.\n3. third", {1: "first", 3: "third"}), ("1. My order is late.\n3 weeks ago I paid.\n2. b\n3. c\n2 days", {1: "My order is late.", 2: "b", 3: "c"}),
+                            ("1.\nfirst\n\n2. \n\n- 3: 5 boxes", {1: "first", 3: "5 boxes"}), ("1 yes\n2\n3 no\r\n", {1: "yes", 3: "no"})):
+            self.assertEqual(examples.numbered(said), meant)
 
     def test_text_is_cleaned(self):
         self.assertEqual(find.tidy("<p>It&#39;s\u202e  fine</p>\x00"), "It's fine")
