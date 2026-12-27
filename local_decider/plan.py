@@ -43,14 +43,17 @@ GUIDE = """How to fill it in:
 def check_task(task):
     ids = set()
     for q in task["questions"]:
-        for name in [o["name"] for o in q["options"] if re.match(r"an? \w", o["name"], re.I)]:       # "a person" is called "person", in the rules too
+        # "a person" is called "person", in the rules too. A capital A can be a letter, as in "A team, B team", unless every name has an article
+        each = all(re.match(r"an? \w", o["name"].strip(), re.I) or o["name"].strip().lower() in CATCH_ALL for o in q["options"])
+        article = re.compile(r"^(?i:an?) (?=\w)" if each else r"^(?:a|[Aa]n) (?=\w)")
+        for name in [o["name"] for o in q["options"] if article.match(o["name"])]:
             task["rules"] = [re.sub(rf"(['\"]){re.escape(name)}\1", lambda m: m[1] + name.split(None, 1)[1] + m[1], r) for r in task.get("rules", [])]
         q["id"] = "_".join(q["id"].lower().split()) or "answer"
         if q["id"] in ids:
             raise ValueError(f"two questions are called {q['id']}")
         ids.add(q["id"])
         for o in q["options"]:
-            o["name"], o["meaning"] = re.sub(r"^an? (?=\w)", "", " ".join(o["name"].split()), flags=re.I), " ".join(o["meaning"].split())
+            o["name"], o["meaning"] = article.sub("", " ".join(o["name"].split())), " ".join(o["meaning"].split())
         if q["type"] == "yes_no":
             by_name = {o["name"].lower(): {**o, "name": o["name"].lower()} for o in q["options"]}
             if set(by_name) != {"yes", "no"}:
