@@ -241,7 +241,8 @@ def fetch(dataset, want, seed):
                 continue
             item = {"text": text}
             if dataset["options"]:
-                options = [scrub(" ".join((tidy(o, 400) or "").split()), seed) for o in options_of(row, dataset["options"])]
+                options = [" ".join((tidy(o, 400) or "").split()) for o in options_of(row, dataset["options"])]
+                options = [o if re.fullmatch(r"[\d\s.,()-]+", o) else scrub(o, seed) for o in options]      # "1939-1945" is an answer, not a telephone number
                 if not 2 <= len(options) <= 8 or not all(options) or len({o.lower() for o in options}) < len(options):
                     continue
                 item["options"] = options

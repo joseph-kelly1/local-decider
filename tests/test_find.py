@@ -78,6 +78,9 @@ class FindTest(unittest.TestCase):
         self.assertRegex(rows[0]["options"][0], r"^Mail \w+@example\.com or call \+\d\d \d{4} \d{6}$")
         self.assertNotRegex(rows[0]["options"][0], "7911|123456")
         self.assertEqual(rows[0]["options"][1], "Ask in the shop")
+        page["rows"][0]["row"].update(a0="1939-1945", a1="75000")       # answers, although they look like telephone numbers
+        with mock.patch.object(find, "get", lambda *a, **k: page):
+            self.assertEqual(find.pool([{"id": "x", "config": "c", "split": "s", "fields": ["q"], "options": ["a0", "a1"]}], 5, 1)[0]["options"], ["1939-1945", "75000"])
         people, asked = ["Priya", "Wanda", "Igor", "Bella", "Omar", "Greta"], []
         teacher = mock.Mock(spec=["ask", "plain"], plain=lambda prompt, *a: asked.append(prompt) or f"1 | {' | '.join(people)}\nfinished")
         for seed in range(20):
@@ -88,7 +91,7 @@ class FindTest(unittest.TestCase):
 
     def test_numbered_lines(self):
         for said, meant in (("1. first\n2.\n3. third", {1: "first", 3: "third"}), ("1. My order is late.\n3 weeks ago I paid.\n2. b\n3. c\n2 days", {1: "My order is late.", 2: "b", 3: "c"}),
-                            ("1.\nfirst\n\n2. \n\n- 3: 5 boxes", {1: "first", 3: "5 boxes"}), ("1 yes\n2\n3 no\r\n", {1: "yes", 3: "no"})):
+                            ("1.\nfirst\n\n2. \n\n- 3: 5 boxes", {1: "first", 3: "5 boxes"}), ("1 yes\n2\n3 no\r\n", {1: "yes", 3: "no"}), ("1.\n   first\n2.\n  - second", {1: "first", 2: "- second"})):
             self.assertEqual(examples.numbered(said), meant)
 
     def test_text_is_cleaned(self):
